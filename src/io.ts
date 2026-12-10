@@ -1,5 +1,5 @@
 import { bbox, toLatLng, toLocal, type LatLng, type Pt } from "./geo";
-import { FEATURE_INFO, newCourse, uid, type Course, type Feature, type FeatureKind } from "./model";
+import { FEATURE_INFO, newCourse, uid, type Cone, type ConeGroup, type ConeKind, type Course, type Feature, type FeatureKind } from "./model";
 
 const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -172,22 +172,23 @@ export function importKml(text: string, into: Course): { course: Course; summary
   const marks = [...doc.getElementsByTagName("Placemark")];
   if (!marks.length) throw new Error("No placemarks found in this KML.");
   const allLL: LatLng[] = [];
-  const items: { name: string; geom: "point" | "line" | "poly"; ll: LatLng[] }[] = [];
+  const items: { name: string; geom: "point" | "line" | "poly"; ll: LatLng[]; tb: TbData | null }[] = [];
   for (const m of marks) {
     const name = m.getElementsByTagName("name")[0]?.textContent?.trim() ?? "";
+    const tb = readTb(m);
     for (const poly of [...m.getElementsByTagName("Polygon")]) {
       const outer = poly.getElementsByTagName("outerBoundaryIs")[0] ?? poly;
       const ll = parseCoords(outer.getElementsByTagName("coordinates")[0]?.textContent ?? "");
       if (ll.length > 1 && ll[0].lat === ll[ll.length - 1].lat && ll[0].lng === ll[ll.length - 1].lng) ll.pop();
-      if (ll.length >= 3) items.push({ name, geom: "poly", ll });
+      if (ll.length >= 3) items.push({ name, geom: "poly", ll, tb });
     }
     for (const ls of [...m.getElementsByTagName("LineString")]) {
       const ll = parseCoords(ls.getElementsByTagName("coordinates")[0]?.textContent ?? "");
-      if (ll.length >= 2) items.push({ name, geom: "line", ll });
+      if (ll.length >= 2) items.push({ name, geom: "line", ll, tb });
     }
     for (const pt of [...m.getElementsByTagName("Point")]) {
       const ll = parseCoords(pt.getElementsByTagName("coordinates")[0]?.textContent ?? "");
-      if (ll.length) items.push({ name, geom: "point", ll });
+      if (ll.length) items.push({ name, geom: "point", ll, tb });
     }
   }
   items.forEach((i) => allLL.push(...i.ll));
@@ -202,45 +203,91 @@ export function importKml(text: string, into: Course): { course: Course; summary
   const features: Feature[] = [...course.features];
   const cones = [...course.cones];
   let line = course.line;
+  let start = course.start;
+  let finish = course.finish;
   const counts: Record<string, number> = {};
+  const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };
   for (const it of items) {
-    const kind = guessKind(it.name, it.geom);
     const pts = it.ll.map((ll) => toLocal(ll, o));
-    counts[kind] = (counts[kind] ?? 0) + 1;
+    // Start / finish lines: tagged by Track Builder, or named "Start" / "Finish" by hand.
+    const sf = it.tb?.t === "start" || it.tb?.t === "finish" ? it.tb.t
+      : it.geom === "line" && pts.length === 2 && /^\s*(start|finish)(\s+line)?\s*$/i.test(it.name) ? (it.name.trim().toLowerCase().startsWith("start") ? "start" : "finish") : null;
+    if (sf && pts.length >= 2) {
+      if (sf === "start") start = { a: pts[0], b: pts[pts.length - 1] }; else finish = { a: pts[0], b: pts[pts.length - 1] };
+      count(sf);
+      continue;
+    }
+    if (it.tb?.t === "cone" || (it.geom === "point" && !it.tb && /^cone\b/i.test(it.name))) {
+      const k = it.tb?.t === "cone" ? it.tb : null;
+      const kindFromName = /\(pointer\)/i.test(it.name) ? "pointer" : /\(timing\)/i.test(it.name) ? "timing" : "standing";
+      const cone: Cone = { id: uid("c"), ...pts[0], kind: (k?.kind as ConeKind) ?? kindFromName };
+      if (k?.rot != null) cone.rot = k.rot;
+      if (k?.groupId) cone.groupId = k.groupId;
+      if (k?.group) cone.group = k.group as ConeGroup;
+      cones.push(cone);
+      count("cone");
+      continue;
+    }
+    const kind = it.tb?.t === "line" ? "line" : it.tb?.t === "feature" && it.tb.kind && it.tb.kind in FEATURE_INFO ? (it.tb.kind as FeatureKind) : guessKind(it.name, it.geom);
+    count(kind);
     if (kind === "line") { line = pts; continue; }
     if (kind === "cone") { cones.push({ id: uid("c"), ...pts[0], kind: "standing" }); continue; }
     const info = FEATURE_INFO[kind];
     const closed = it.geom === "poly";
     features.push({ id: uid("f"), kind, pts: info.point ? [pts[0]] : pts, closed: info.point ? false : closed, label: it.name || undefined });
   }
-  const summary = Object.entries(counts).map(([k, n]) => `${n} ${k === "line" ? "driving line" : k === "cone" ? "cone" : FEATURE_INFO[k as FeatureKind].label.toLowerCase()}`).join(", ");
-  return { course: { ...course, features, cones, line }, summary };
+  const label = (k: string) => k === "line" ? "driving line" : k === "cone" ? "cone" : k === "start" ? "start line" : k === "finish" ? "finish line" : FEATURE_INFO[k as FeatureKind].label.toLowerCase();
+  const summary = Object.entries(counts).map(([k, n]) => `${n} ${label(k)}`).join(", ");
+  return { course: { ...course, features, cones, line, start, finish }, summary };
 }
+
+/** Track Builder's own tag on exported placemarks, so a KML round-trip keeps cone types, the driving line and start/finish. */
+interface TbData { t: "cone" | "line" | "start" | "finish" | "feature"; kind?: string; rot?: number; groupId?: string; group?: string }
+
+function readTb(m: Element): TbData | null {
+  for (const d of [...m.getElementsByTagName("Data")]) {
+    if (d.getAttribute("name") !== "trackbuilder") continue;
+    try {
+      const v = JSON.parse(d.getElementsByTagName("value")[0]?.textContent ?? "");
+      if (v && typeof v.t === "string") return v as TbData;
+    } catch { /* not ours */ }
+  }
+  return null;
+}
+
+const tbXml = (d: TbData) => `<ExtendedData><Data name="trackbuilder"><value>${esc(JSON.stringify(d))}</value></Data></ExtendedData>`;
 
 const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
 export function exportKml(c: Course): string {
   const o = c.origin;
   const coord = (p: Pt) => { const ll = toLatLng(p, o); return `${ll.lng.toFixed(8)},${ll.lat.toFixed(8)},0`; };
-  const style = (id: string, color: string, fill = "40") => {
+  const style = (id: string, color: string, fill = "40", width = 2) => {
     const abgr = (hex: string, a: string) => `${a}${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`;
-    return `<Style id="${id}"><LineStyle><color>${abgr(color, "ff")}</color><width>2</width></LineStyle><PolyStyle><color>${abgr(color, fill)}</color></PolyStyle><IconStyle><color>${abgr(color, "ff")}</color><scale>0.6</scale></IconStyle></Style>`;
+    return `<Style id="${id}"><LineStyle><color>${abgr(color, "ff")}</color><width>${width}</width></LineStyle><PolyStyle><color>${abgr(color, fill)}</color></PolyStyle><IconStyle><color>${abgr(color, "ff")}</color><scale>0.6</scale></IconStyle></Style>`;
   };
   const parts: string[] = [];
-  parts.push(style("cone", "#f97316"), style("line", "#facc15"), style("timing", "#22c55e"));
+  parts.push(style("cone", "#f97316"), style("line", "#facc15", "40", 4), style("sf", "#22c55e", "40", 4));
   for (const [k, v] of Object.entries(FEATURE_INFO)) parts.push(style(k, v.color));
-  const pm = (name: string, sty: string, geom: string) => `<Placemark><name>${esc(name)}</name><styleUrl>#${sty}</styleUrl>${geom}</Placemark>`;
+  const pm = (name: string, sty: string, geom: string, tb?: TbData) => `<Placemark><name>${esc(name)}</name><styleUrl>#${sty}</styleUrl>${tb ? tbXml(tb) : ""}${geom}</Placemark>`;
   const feats = c.features.map((f) => {
     const name = f.label || FEATURE_INFO[f.kind].label;
-    if (f.pts.length === 1) return pm(name, f.kind, `<Point><coordinates>${coord(f.pts[0])}</coordinates></Point>`);
-    if (f.closed) return pm(name, f.kind, `<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...f.pts, f.pts[0]].map(coord).join(" ")}</coordinates></LinearRing></outerBoundaryIs></Polygon>`);
-    return pm(name, f.kind, `<LineString><coordinates>${f.pts.map(coord).join(" ")}</coordinates></LineString>`);
+    const tb: TbData = { t: "feature", kind: f.kind };
+    if (f.pts.length === 1) return pm(name, f.kind, `<Point><coordinates>${coord(f.pts[0])}</coordinates></Point>`, tb);
+    if (f.closed) return pm(name, f.kind, `<Polygon><outerBoundaryIs><LinearRing><coordinates>${[...f.pts, f.pts[0]].map(coord).join(" ")}</coordinates></LinearRing></outerBoundaryIs></Polygon>`, tb);
+    return pm(name, f.kind, `<LineString><coordinates>${f.pts.map(coord).join(" ")}</coordinates></LineString>`, tb);
   });
-  const cones = c.cones.map((k, i) => pm(`Cone ${i + 1}${k.kind !== "standing" ? ` (${k.kind})` : ""}`, k.kind === "timing" ? "timing" : "cone", `<Point><coordinates>${coord(k)}</coordinates></Point>`));
+  const cones = c.cones.map((k, i) => {
+    const tb: TbData = { t: "cone", kind: k.kind };
+    if (k.rot != null) tb.rot = k.rot;
+    if (k.groupId) tb.groupId = k.groupId;
+    if (k.group) tb.group = k.group;
+    return pm(`Cone ${i + 1}${k.kind !== "standing" ? ` (${k.kind})` : ""}`, k.kind === "timing" ? "sf" : "cone", `<Point><coordinates>${coord(k)}</coordinates></Point>`, tb);
+  });
   const extras: string[] = [];
-  if (c.line.length >= 2) extras.push(pm("Driving line", "line", `<LineString><tessellate>1</tessellate><coordinates>${c.line.map(coord).join(" ")}</coordinates></LineString>`));
-  if (c.start) extras.push(pm("Start", "timing", `<LineString><coordinates>${coord(c.start.a)} ${coord(c.start.b)}</coordinates></LineString>`));
-  if (c.finish) extras.push(pm("Finish", "timing", `<LineString><coordinates>${coord(c.finish.a)} ${coord(c.finish.b)}</coordinates></LineString>`));
+  if (c.line.length >= 2) extras.push(pm("Driving line", "line", `<LineString><tessellate>1</tessellate><coordinates>${c.line.map(coord).join(" ")}</coordinates></LineString>`, { t: "line" }));
+  if (c.start) extras.push(pm("Start", "sf", `<LineString><coordinates>${coord(c.start.a)} ${coord(c.start.b)}</coordinates></LineString>`, { t: "start" }));
+  if (c.finish) extras.push(pm("Finish", "sf", `<LineString><coordinates>${coord(c.finish.a)} ${coord(c.finish.b)}</coordinates></LineString>`, { t: "finish" }));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(c.name)}</name>
 ${parts.join("\n")}
