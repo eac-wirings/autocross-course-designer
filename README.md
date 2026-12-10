@@ -6,6 +6,10 @@ Brought to you by **[ApexSites.club](https://apexsites.club/?utm_source=github&u
 
 ![Track Builder showing an autocross course on an airfield, with the safety check on the right](docs/screenshot.jpg)
 
+## Use it in your browser
+
+**[track.apexsites.club](https://track.apexsites.club)**: nothing to install. Your work is kept in the browser, and **Save** downloads a project file you can open later, on another computer, or in the desktop app.
+
 ## Download
 
 No account, no subscription, nothing to build. Download the installer for your computer and open it.
@@ -65,6 +69,10 @@ Speeds come from a simple simulation, so treat them as estimates. The checker he
 
 Your work stays on your computer. Nothing is sent anywhere unless you sign in and choose to link a course or share a site.
 
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md): club accounts, saved courses your whole club can see, and sharing.
+
 ## For developers
 
 You only need this to change the app yourself. Everyone else, use the downloads above.
@@ -75,6 +83,8 @@ You need Node 20 or later and Rust (stable). On Linux you also need the [Tauri s
 npm install
 npm run app:dev     # run the desktop app in development mode
 npm run app:build   # build installers into src-tauri/target/release/bundle
+npm run dev         # run the website version at http://localhost:5173
+npm run build       # build the website into dist/ (AWS Amplify runs this, see amplify.yml)
 ```
 
 ## Imagery credits

@@ -728,9 +728,12 @@ function CalibDialog({ measured, onOk, onCancel }: { measured: number; onOk(ft: 
   );
 }
 
+const DESKTOP_DOWNLOAD_URL = "https://github.com/eac-wirings/autocross-course-designer#download";
+
 function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdates(): void }) {
-  const [ver, setVer] = useState("");
-  useEffect(() => { if ("__TAURI_INTERNALS__" in window) getVersion().then(setVer).catch(() => {}); }, []);
+  const desktop = "__TAURI_INTERNALS__" in window;
+  const [ver, setVer] = useState(desktop ? "" : __APP_VERSION__);
+  useEffect(() => { if (desktop) getVersion().then(setVer).catch(() => {}); }, [desktop]);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
@@ -744,8 +747,9 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
           <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
         <p className="small">Keys: F find pavement, V select, L line, C cone, P pointer, G gate, S slalom, W wall, 1 start, 2 finish, A area, M measure, R rotate pointer, Delete remove, Enter finish shape, Esc cancel, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+S save.</p>
+        {!desktop && <p className="small">Your work is kept in this browser automatically. Use <b>Save</b> to download a .axcourse copy you can open later or on another computer. Prefer an app that works offline at the site? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</p>}
         <p className="small">Imagery: Esri World Imagery and USGS The National Map. Speeds come from a point-mass simulation and are estimates. Always walk the course with the Event Chair and Safety Steward.</p>
-        <div className="actions">{ver && <span className="small" style={{ marginRight: "auto" }}>Version {ver}</span>}<button onClick={onCheckUpdates}>Check for updates</button><button className="primary" onClick={onClose}>Got it</button></div>
+        <div className="actions">{ver && <span className="small" style={{ marginRight: "auto" }}>Version {ver}</span>}{desktop && <button onClick={onCheckUpdates}>Check for updates</button>}<button className="primary" onClick={onClose}>Got it</button></div>
       </div>
     </div>
   );

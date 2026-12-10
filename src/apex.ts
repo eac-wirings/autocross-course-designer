@@ -44,16 +44,33 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
   return j as T;
 }
 
+export const isDesktopApp = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
 export async function openInBrowser(url: string) {
-  if ("__TAURI_INTERNALS__" in window) {
+  if (isDesktopApp()) {
     const { openUrl } = await import("@tauri-apps/plugin-opener");
     await openUrl(url);
   } else window.open(url, "_blank", "noopener");
 }
 
+/**
+ * On the website, a tab opened after an await (the sign-in request) is blocked
+ * as a pop-up. Open an empty tab during the click and point it at the approval
+ * page once we know the URL. Returns null in the desktop app or if blocked.
+ */
+export function reserveTab(): Window | null {
+  if (isDesktopApp()) return null;
+  const w = window.open("", "_blank");
+  if (w) { try { w.opener = null; w.document.title = "Opening Apex…"; } catch { /* cross-origin later */ } }
+  return w;
+}
+
 function deviceName(): string {
   const p = navigator.userAgent;
-  return /Windows/.test(p) ? "Windows PC" : /Mac/.test(p) ? "Mac" : /Linux/.test(p) ? "Linux PC" : "computer";
+  const os = /Windows/.test(p) ? "Windows" : /iPhone|iPad/.test(p) ? "iOS" : /Mac/.test(p) ? "Mac" : /Android/.test(p) ? "Android" : /Linux|CrOS/.test(p) ? "Linux" : "";
+  if (isDesktopApp()) return os === "Mac" ? "Mac" : os ? `${os} PC` : "computer";
+  const browser = /Edg\//.test(p) ? "Edge" : /Firefox\//.test(p) ? "Firefox" : /Chrome\//.test(p) ? "Chrome" : /Safari\//.test(p) ? "Safari" : "Web browser";
+  return `${browser}${os ? ` on ${os}` : ""} (${location.host})`;
 }
 
 /**

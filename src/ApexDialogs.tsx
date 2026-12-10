@@ -1,7 +1,7 @@
 // Dialogs for Apex: sign in, link a course to an event, community track maps.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  APEX_URL, ApexError, getTrackMap, linkCourseMap, listCourseMaps, listEvents, openInBrowser, publishTrackMap,
+  APEX_URL, ApexError, getTrackMap, isDesktopApp, reserveTab, linkCourseMap, listCourseMaps, listEvents, openInBrowser, publishTrackMap,
   refreshSession, saveSession, searchTrackMaps, signOut, startSignIn,
   type ApexCourseMap, type ApexEvent, type ApexSession, type TrackMapFull, type TrackMapSummary,
 } from "./apex";
@@ -17,7 +17,7 @@ const svgImg = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURICom
 // ---------------------------------------------------------------- sign in
 
 export function ApexAccountDialog({ session, onSession, onClose }: { session: ApexSession | null; onSession(s: ApexSession | null): void; onClose(): void }) {
-  const [code, setCode] = useState<{ userCode: string; url: string } | null>(null);
+  const [code, setCode] = useState<{ userCode: string; url: string; opened: boolean } | null>(null);
   const [msg, setMsg] = useState("");
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -32,19 +32,25 @@ export function ApexAccountDialog({ session, onSession, onClose }: { session: Ap
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
+    const tab = reserveTab();
     try {
       const s = await startSignIn(ac.signal);
-      setCode({ userCode: s.userCode, url: s.url });
-      await openInBrowser(s.url);
+      const opened = !!tab && !tab.closed;
+      if (opened) tab.location.href = s.url;
+      else if (isDesktopApp()) await openInBrowser(s.url);
+      // Website with the pop-up blocked: the dialog asks them to click the link instead.
+      setCode({ userCode: s.userCode, url: s.url, opened: opened || isDesktopApp() });
       const sess = await s.done;
       setCode(null);
       onSession(sess);
       setMsg(sess.orgs.length ? "" : "Signed in, but this account isn't a member of any club with Apex.");
     } catch (e) {
       setCode(null);
+      if (tab && !tab.closed && tab.location.href === "about:blank") tab.close();
       if (!ac.signal.aborted) setMsg(errText(e));
     }
   };
+  const web = !isDesktopApp();
 
   return (
     <div className="modal-bg">
@@ -64,14 +70,20 @@ export function ApexAccountDialog({ session, onSession, onClose }: { session: Ap
           </>
         ) : code ? (
           <>
-            <p>Approve the sign-in in your browser. Check that it shows this code:</p>
+            {web && !code.opened ? (
+              <p>Your browser blocked the new tab. <a href={code.url} target="_blank" rel="noopener"><b>Open Apex to approve the sign-in</b></a>, then come back here. Check that Apex shows this code:</p>
+            ) : (
+              <p>{web ? "Approve the sign-in in the Apex tab that just opened, then come back here." : "Approve the sign-in in your browser."} Check that it shows this code:</p>
+            )}
             <div className="apex-code">{code.userCode}</div>
-            <p className="small">Waiting for approval… <a href="#" onClick={(e) => { e.preventDefault(); openInBrowser(code.url); }}>Open the page again</a></p>
+            <p className="small">Waiting for approval… {web
+              ? <a href={code.url} target="_blank" rel="noopener">Open the Apex page again</a>
+              : <a href="#" onClick={(e) => { e.preventDefault(); openInBrowser(code.url); }}>Open the page again</a>}</p>
           </>
         ) : (
           <>
             <p>Sign in with your club's Apex account (studio.apexsites.club) to link courses to your events and share site maps with other clubs.</p>
-            <p className="small">Your browser opens Apex. Sign in there as usual and click <b>Approve</b>. The app never sees your password, and you can disconnect it any time in Apex under Settings → Security.</p>
+            <p className="small">{web ? "A new tab" : "Your browser"} opens Apex. Sign in there as usual and click <b>Approve</b>. Track Builder never sees your password, and you can disconnect it any time in Apex under Settings → Security.</p>
           </>
         )}
         {msg && <p className="gen-error">{msg}</p>}
