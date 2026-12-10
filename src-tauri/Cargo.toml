@@ -1,6 +1,6 @@
 [package]
 name = "autocross-course-designer"
-version = "1.0.2"
+version = "1.0.3"
 description = "Free SCCA-style autocross course designer"
 authors = ["ApexSites.club"]
 license = "MIT"
