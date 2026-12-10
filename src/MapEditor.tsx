@@ -186,7 +186,8 @@ export default function MapEditor(props: Props) {
       if (P.tool === "wand") { wandClick(e); return; }
       let c = P.course;
       // First thing placed on an empty project: re-center the local frame on the click.
-      if (isEmpty(c) && P.tool !== "select" && P.tool !== "measure") c = { ...c, origin: { lat: e.latlng.lat, lng: e.latlng.lng } };
+      // Only on the first click of a shape: later clicks of a multi-click shape must share that frame.
+      if (isEmpty(c) && !pendingRef.current.length && P.tool !== "select" && P.tool !== "measure") c = { ...c, origin: { lat: e.latlng.lat, lng: e.latlng.lng } };
       const p = toLocal({ lat: e.latlng.lat, lng: e.latlng.lng }, c.origin);
       handleClick(c, p);
     });
