@@ -23,6 +23,27 @@ export async function saveText(defaultName: string, text: string, ext: string, l
   return true;
 }
 
+/** Saves base64-encoded binary data (e.g. a JPEG). */
+export async function saveBase64(defaultName: string, base64: string, mime: string, ext: string, label: string) {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (isTauri()) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeFile } = await import("@tauri-apps/plugin-fs");
+    const path = await save({ defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
+    if (!path) return false;
+    await writeFile(path, bytes);
+    return true;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  a.download = defaultName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
+}
+
 export interface PickedFile { name: string; text?: string; dataUrl?: string }
 
 export async function openFile(exts: string[], label: string, asDataUrl = false): Promise<PickedFile | null> {

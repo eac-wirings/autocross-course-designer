@@ -23,6 +23,16 @@ export interface Issue {
   at?: Pt;
 }
 
+/**
+ * A stable id for an issue, so the user can acknowledge it and have that stick
+ * while they keep editing: numbers in the title are ignored (a margin going from
+ * 22 to 23 ft is the same issue) and the location is rounded to 25 ft.
+ */
+export function issueKey(i: Issue): string {
+  const t = i.title.replace(/[\d.,]+/g, "#");
+  return i.at ? `${t}@${Math.round(i.at.x / 25)},${Math.round(i.at.y / 25)}` : t;
+}
+
 const CAR_HALF_WIDTH = 3.25;
 const PEOPLE_KINDS: FeatureKind[] = ["spectator", "paddock", "grid", "timing", "registration", "tech", "restroom", "firstaid", "impound"];
 const SOLID_KINDS: FeatureKind[] = ["obstacle", "pole", "curb"];

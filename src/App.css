@@ -85,6 +85,10 @@
 .checks li.warn { border-color: #f59e0b; }
 .checks li.info { border-color: #38bdf8; }
 .checks li:hover { background: #1a222c; }
+.checks li .ack { float: right; margin: 0 0 4px 8px; font-size: 11px; padding: 1px 7px; }
+.checks ul.acked li { opacity: 0.6; }
+.checks ul.acked li b { display: inline; font-weight: normal; }
+.checks button.link { background: none; border: none; padding: 2px 0; color: var(--muted); font-size: 12px; cursor: pointer; margin-bottom: 6px; }
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 2000; display: grid; place-items: center; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; width: 460px; max-width: 92vw; }
 .modal.wide { width: 640px; }

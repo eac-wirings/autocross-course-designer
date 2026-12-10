@@ -8,11 +8,12 @@ import { loadSession, openInBrowser, type ApexSession } from "./apex";
 const PROMO_URL = "https://apexsites.club/?utm_source=track-builder&utm_medium=app&utm_campaign=title-bar";
 import { ApexAccountDialog, CommunityDialog, LinkEventDialog, ShareSiteDialog } from "./ApexDialogs";
 import { conesForLine, generateCourse, type GenResult, type GenStats, type StraightStyle } from "./generate";
-import { deserialize, exportKml, exportSvg, importKml, openFile, saveText, serialize } from "./io";
+import { deserialize, exportKml, exportSvg, importKml, openFile, saveBase64, saveText, serialize } from "./io";
+import { renderCourseImage, type Imagery } from "./render";
 import MapEditor, { type Basemap, type MapHandle, type Selection, type Tool, type ToolOptions, type WandSettings } from "./MapEditor";
 import { CAR_PRESETS, EVENT_KINDS, FEATURE_INFO, ZONE_KINDS, newCourse, type Cone, type Course, type FeatureKind } from "./model";
 import { pointInPolygon, polygonArea, smoothPath } from "./geo";
-import { checkCourse, type Issue } from "./rules";
+import { checkCourse, issueKey, type Issue } from "./rules";
 import Run3D from "./Run3D";
 import { simulate } from "./sim";
 import { addArea, cutAway, smoothOutline } from "./shapes";
@@ -125,9 +126,19 @@ export default function App() {
   }, [course]);
 
   const sim = useMemo(() => simulate(course.line, course.settings.car, course.settings.wet), [course.line, course.settings.car, course.settings.wet]);
-  const issues = useMemo(() => checkCourse(course, sim), [course, sim]);
+  const allIssues = useMemo(() => checkCourse(course, sim), [course, sim]);
+  const [showAcked, setShowAcked] = useState(false);
+  const ackSet = useMemo(() => new Set(course.acknowledged ?? []), [course.acknowledged]);
+  const issues = useMemo(() => allIssues.filter((i) => !ackSet.has(issueKey(i))), [allIssues, ackSet]);
+  const ackedIssues = useMemo(() => allIssues.filter((i) => ackSet.has(issueKey(i))), [allIssues, ackSet]);
   const errors = issues.filter((i) => i.severity === "error").length;
   const warns = issues.filter((i) => i.severity === "warn").length;
+  // Acknowledging or restoring also drops keys of issues that no longer occur, so the project file doesn't collect stale ones.
+  const setAck = (iss: Issue, on: boolean) => {
+    const live = new Set(allIssues.map(issueKey));
+    const keep = (course.acknowledged ?? []).filter((k) => live.has(k) && k !== issueKey(iss));
+    change({ ...course, acknowledged: on ? [...keep, issueKey(iss)] : keep });
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -221,6 +232,22 @@ export default function App() {
 
   const selCone = selection?.type === "cone" ? course.cones.find((k) => k.id === selection.id) : undefined;
   const selFeat = selection?.type === "feature" ? course.features.find((f) => f.id === selection.id) : undefined;
+  async function exportAs(kind: string) {
+    try {
+      if (kind === "kml") { if (await saveText(`${fileBase}.kml`, exportKml(course), "kml", "KML")) setStatus("KML exported. Open it in Google Earth."); return; }
+      if (kind === "svg") { if (await saveText(`${fileBase}.svg`, exportSvg(course, course.name), "svg", "SVG map")) setStatus("Course map exported."); return; }
+      const imagery = kind.slice(4) as Imagery;
+      setStatus(imagery === "none" ? "Rendering image…" : "Downloading imagery and rendering…");
+      const sub = [sim ? `about ${Math.round(sim.lengthFt).toLocaleString()} ft` : "", `${course.cones.length} cones`].filter(Boolean).join(" · ");
+      const img = await renderCourseImage(course, course.name, sub, imagery);
+      if (await saveBase64(`${fileBase}.jpg`, img.base64, img.mime, "jpg", "JPEG image")) setStatus(`Image exported (${img.width}×${img.height}).`);
+      else setStatus("");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setStatus(msg === "Imagery unavailable" ? "Couldn't download the aerial imagery (offline?). Try \"Image, no imagery\" instead." : msg === "Nothing to draw" ? "Nothing to export yet: add cones, a line or zones first." : `Export failed: ${msg}`);
+    }
+  }
+
   const set = (s: Partial<Course["settings"]>) => change({ ...course, settings: { ...course.settings, ...s } });
 
   return (
@@ -243,8 +270,14 @@ export default function App() {
         <div className="group">
           <button onClick={importKmlFile} title="Import placemarks traced in Google Earth Pro">Import KML</button>
           <button onClick={importImage} title="Import a Google Earth Pro screenshot or any aerial image">Import image</button>
-          <button onClick={async () => { if (await saveText(`${fileBase}.kml`, exportKml(course), "kml", "KML")) setStatus("KML exported. Open it in Google Earth."); }}>Export KML</button>
-          <button onClick={async () => { if (await saveText(`${fileBase}.svg`, exportSvg(course, course.name), "svg", "SVG map")) setStatus("Course map exported."); }}>Export map</button>
+          <select className="export-menu" value="" onChange={(e) => { const v = e.target.value; e.target.value = ""; void exportAs(v); }} title="Export the course">
+            <option value="" disabled>Export…</option>
+            <option value="img-esri">Image with aerial imagery (JPG)</option>
+            <option value="img-usgs">Image with USGS aerial, US only (JPG)</option>
+            <option value="img-none">Image, no imagery (JPG)</option>
+            <option value="svg">Printable map (SVG)</option>
+            <option value="kml">Google Earth (KML)</option>
+          </select>
         </div>
         <form className="search" onSubmit={(e) => { e.preventDefault(); doSearch(); }}>
           <input placeholder="Find site: address or lat, lng" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -497,11 +530,27 @@ export default function App() {
             <ul>
               {issues.map((iss: Issue, i) => (
                 <li key={i} className={iss.severity} onClick={() => iss.at && mapRef.current?.focus(iss.at)} style={{ cursor: iss.at ? "pointer" : "default" }}>
+                  {iss.severity !== "info" && <button className="ack" title="Acknowledge: you've reviewed this and it's not a problem here. Hides it from the count and the map." onClick={(e) => { e.stopPropagation(); setAck(iss, true); }}>✓ OK</button>}
                   <b>{iss.title}</b>
                   <span>{iss.detail}</span>
                 </li>
               ))}
             </ul>
+            {ackedIssues.length > 0 && (
+              <>
+                <button className="link" onClick={() => setShowAcked(!showAcked)}>{showAcked ? "▾" : "▸"} Acknowledged ({ackedIssues.length})</button>
+                {showAcked && (
+                  <ul className="acked">
+                    {ackedIssues.map((iss, i) => (
+                      <li key={i} className={iss.severity} onClick={() => iss.at && mapRef.current?.focus(iss.at)} style={{ cursor: iss.at ? "pointer" : "default" }}>
+                        <button className="ack" title="Show this issue again" onClick={(e) => { e.stopPropagation(); setAck(iss, false); }}>Undo</button>
+                        <b>{iss.title}</b>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
             <div className="small">Checks follow the SCCA Solo Rules margins and Course Designer training guidance. They support, not replace, the Safety Steward's walk-through.</div>
           </section>
 
@@ -690,9 +739,9 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
           <li><b>Find the site.</b> Search an address or "lat, lng", or import a Google Earth Pro screenshot (<i>Import image</i>, then set its scale) or KML of placemarks you traced in Google Earth.</li>
           <li><b>Define zones.</b> The fastest way is <b>Find pavement</b>: click inside a lot or runway and the app outlines it from the aerial photo (Shift-click to add more, adjust Tolerance to grow or shrink). Or draw zones by hand under <i>Site zones</i>: draw the <b>Course area</b> (where the course may go), the <b>Paddock</b>, and any <b>Don't use</b> areas, plus grid and spectator areas. Draw rectangles with two corner clicks, or switch to Polygon for odd shapes. Then mark light poles, curbs, buildings/fences and surface hazards under <i>Site objects</i>.</li>
           <li><b>Design.</b> Draw the <b>driving line</b> from start to finish, place the start and finish lines, then gates, slaloms, pointer cones and walls. Or switch to <b>🏁 Course</b>, place the start and finish lines, draw your path with <i>Driving line</i>, and click <i>Auto-generate cones</i> to place gates, pointers and the finish chute along it (it can also design the path for you). <i>Clear course</i> removes cones, line and timing lines but keeps your zones. Use the 🔒 in the Zones list (or <i>Lock all</i>) so finished zones can't be changed by accident.</li>
-          <li><b>Check.</b> The right panel re-checks every change: 25 ft to solid objects (50 ft with karts), 75 ft to people, pavement edges, top speed (mid‑60s mph), long acceleration zones, slalom spacing, gate width, finish runout and aim, and worker coverage. Click an item to jump to it.</li>
+          <li><b>Check.</b> The right panel re-checks every change: 25 ft to solid objects (50 ft with karts), 75 ft to people, pavement edges, top speed (mid‑60s mph), long acceleration zones, slalom spacing, gate width, finish runout and aim, and worker coverage. Click an item to jump to it. If you've reviewed a warning and it isn't a problem at your site, click ✓ OK to acknowledge it; it's saved with the project and can be undone under Acknowledged.</li>
           <li><b>Drive it.</b> <i>3D run-through</i> drives the simulated line in driver, chase or free-orbit view.</li>
-          <li><b>Share.</b> Save the .axcourse project, export KML to view it in Google Earth, or export a printable SVG course map.</li>
+          <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
         <p className="small">Keys: F find pavement, V select, L line, C cone, P pointer, G gate, S slalom, W wall, 1 start, 2 finish, A area, M measure, R rotate pointer, Delete remove, Enter finish shape, Esc cancel, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+S save.</p>
         <p className="small">Imagery: Esri World Imagery and USGS The National Map. Speeds come from a point-mass simulation and are estimates. Always walk the course with the Event Chair and Safety Steward.</p>

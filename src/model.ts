@@ -99,6 +99,8 @@ export interface Course {
   apexLink?: { orgId: string; eventId: string; eventName: string; courseMapId: string; title: string };
   /** The community track map the site came from, for publishing new versions. */
   trackMap?: { id: string; orgId: string; name: string; version: number };
+  /** Safety & rules issues the designer reviewed and accepted (keys from issueKey). */
+  acknowledged?: string[];
   start: Line2 | null;
   finish: Line2 | null;
   image: ImageOverlay | null;

@@ -4,9 +4,11 @@
 import { smoothPath, toLatLng, type Pt } from "./geo";
 import { FEATURE_INFO, type Course } from "./model";
 
-const TILE_URL = (z: number, x: number, y: number) =>
-  `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-const MAX_TILE_ZOOM = 19;
+export type Imagery = "esri" | "usgs" | "none";
+const IMAGERY: Record<Exclude<Imagery, "none">, { url: (z: number, x: number, y: number) => string; maxZoom: number; credit: string }> = {
+  esri: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, maxZoom: 19, credit: "Imagery © Esri, Maxar, Earthstar Geographics" },
+  usgs: { url: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`, maxZoom: 16, credit: "Imagery: USGS The National Map" },
+};
 const TARGET_WIDTH = 2000;
 
 const lon2x = (lng: number, z: number) => ((lng + 180) / 360) * 256 * 2 ** z;
@@ -27,8 +29,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 export interface RenderedImage { mime: "image/jpeg"; base64: string; width: number; height: number }
 
-/** Draws the course over aerial imagery. Throws if the imagery can't be fetched. */
-export async function renderCourseImage(course: Course, title: string, subtitle: string): Promise<RenderedImage> {
+/** Draws the course over aerial imagery (or a plain background with "none"). Throws if the imagery can't be fetched. */
+export async function renderCourseImage(course: Course, title: string, subtitle: string, imagery: Imagery = "esri"): Promise<RenderedImage> {
+  const src = imagery === "none" ? null : IMAGERY[imagery];
+  const MAX_TILE_ZOOM = src?.maxZoom ?? 19;
   const o = course.origin;
   const pts: Pt[] = [...course.cones, ...course.line];
   if (course.start) pts.push(course.start.a, course.start.b);
@@ -46,9 +50,10 @@ export async function renderCourseImage(course: Course, title: string, subtitle:
   const widthAt0 = lon2x(se.lng, 0) - lon2x(nw.lng, 0);
   const heightAt0 = lat2y(se.lat, 0) - lat2y(nw.lat, 0);
   const zExact = Math.log2(TARGET_WIDTH / Math.max(widthAt0, heightAt0 * 1.33));
-  // Fetch tiles one level sharper than needed and scale down; above the imagery's limit, scale up (max 2x).
+  // Fetch tiles one level sharper than needed and scale down; above the imagery's limit
+  // (USGS stops at 16), scale the tiles up so the picture still comes out full size.
   const z = Math.max(1, Math.min(MAX_TILE_ZOOM, Math.ceil(zExact)));
-  const scale = Math.min(2, 2 ** (zExact - z));
+  const scale = Math.min(16, 2 ** (zExact - z));
 
   const x0 = lon2x(nw.lng, z), y0 = lat2y(nw.lat, z), x1 = lon2x(se.lng, z), y1 = lat2y(se.lat, z);
   const header = 90;
@@ -61,16 +66,21 @@ export async function renderCourseImage(course: Course, title: string, subtitle:
   ctx.fillRect(0, 0, W, H);
 
   // Imagery tiles.
-  const tiles: Promise<void>[] = [];
-  for (let tx = Math.floor(x0 / 256); tx <= Math.floor(x1 / 256); tx++) {
-    for (let ty = Math.floor(y0 / 256); ty <= Math.floor(y1 / 256); ty++) {
-      tiles.push(loadImage(TILE_URL(z, tx, ty)).then((img) => {
-        ctx.drawImage(img, (tx * 256 - x0) * scale, (ty * 256 - y0) * scale + header, 256 * scale, 256 * scale);
-      }));
+  if (src) {
+    const tiles: Promise<void>[] = [];
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor(x1 / 256); tx++) {
+      for (let ty = Math.floor(y0 / 256); ty <= Math.floor(y1 / 256); ty++) {
+        tiles.push(loadImage(src.url(z, tx, ty)).then((img) => {
+          ctx.drawImage(img, (tx * 256 - x0) * scale, (ty * 256 - y0) * scale + header, 256 * scale, 256 * scale);
+        }));
+      }
     }
+    const results = await Promise.allSettled(tiles);
+    if (results.every((r) => r.status === "rejected")) throw new Error("Imagery unavailable");
+  } else {
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(0, header, W, H - header);
   }
-  const results = await Promise.allSettled(tiles);
-  if (results.every((r) => r.status === "rejected")) throw new Error("Imagery unavailable");
 
   const px = (p: Pt) => {
     const q = toLatLng(p, o);
@@ -175,7 +185,7 @@ export async function renderCourseImage(course: Course, title: string, subtitle:
   ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(W - 38, header + 24); ctx.lineTo(W - 28, header + 50); ctx.lineTo(W - 48, header + 50); ctx.closePath(); ctx.fill();
   ctx.font = "bold 15px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText("N", W - 38, header + 66);
   ctx.textAlign = "right"; ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "rgba(255,255,255,0.85)";
-  ctx.fillText("Imagery © Esri, Maxar, Earthstar Geographics", W - 12, H - 10);
+  if (src) ctx.fillText(src.credit, W - 12, H - 10);
 
   let data = canvas.toDataURL("image/jpeg", 0.86);
   if (data.length > 5_000_000) data = canvas.toDataURL("image/jpeg", 0.7);
