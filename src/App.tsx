@@ -6,6 +6,9 @@ import { UpdateBanner } from "./UpdateBanner";
 import { loadSession, openInBrowser, type ApexSession } from "./apex";
 
 const PROMO_URL = "https://apexsites.club/?utm_source=track-builder&utm_medium=app&utm_campaign=title-bar";
+import type { Session } from "@supabase/supabase-js";
+import { CloudError, cloudEnabled, displayName, getSession, onAuthChange, openCloudCourse, saveCourse, type CloudRef } from "./cloud";
+import { AccountDialog, CloudOpenDialog, SignInDialog, SignInGate } from "./CloudDialogs";
 import { ApexAccountDialog, CommunityDialog, LinkEventDialog, ShareSiteDialog } from "./ApexDialogs";
 import { conesForLine, generateCourse, type GenResult, type GenStats, type StraightStyle } from "./generate";
 import { deserialize, exportKml, exportSvg, importKml, openFile, saveBase64, saveText, serialize } from "./io";
@@ -19,6 +22,11 @@ import { simulate } from "./sim";
 import { addArea, cutAway, smoothOutline } from "./shapes";
 
 const AUTOSAVE_KEY = "acd.autosave.v1";
+const CLOUD_REF_KEY = "tb.cloudRef";
+
+function loadCloudRef(): CloudRef | null {
+  try { const s = localStorage.getItem(CLOUD_REF_KEY); return s ? (JSON.parse(s) as CloudRef) : null; } catch { return null; }
+}
 
 function loadAutosave(): Course {
   try {
@@ -74,6 +82,26 @@ export default function App() {
   const [calib, setCalib] = useState<{ a: Pt; b: Pt } | null>(null);
   const [search, setSearch] = useState("");
   const mapRef = useRef<MapHandle>(null);
+
+  // ---- Track Builder account (only when the build has cloud settings)
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(!cloudEnabled);
+  const [tryMode, setTryMode] = useState(() => sessionStorage.getItem("tb.try") === "1");
+  const [cloudRef, setCloudRefRaw] = useState<CloudRef | null>(loadCloudRef);
+  const setCloudRef = (r: CloudRef | null) => { setCloudRefRaw(r); if (r) localStorage.setItem(CLOUD_REF_KEY, JSON.stringify(r)); else localStorage.removeItem(CLOUD_REF_KEY); };
+  const [cloudDlg, setCloudDlg] = useState<null | "open" | "account" | { signIn: string }>(null);
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    getSession().then((s) => { setSession(s); setAuthReady(true); });
+    return onAuthChange((s) => setSession(s));
+  }, []);
+  const signedIn = !!session;
+  /** In try mode, saving and exporting ask the person to sign in first. */
+  const needSignIn = (reason: string) => {
+    if (!cloudEnabled || signedIn) return false;
+    setCloudDlg({ signIn: reason });
+    return true;
+  };
 
   const change = useCallback((c: Course) => {
     setCourse((prev) => {
@@ -158,24 +186,73 @@ export default function App() {
 
   // ---------------------------------------------------------------- file actions
   const fileBase = course.name.replace(/[^\w\- ]+/g, "").trim() || "course";
-  async function saveProject() {
-    try { if (await saveText(`${fileBase}.axcourse`, serialize(course), "axcourse", "Autocross course")) setStatus("Saved."); }
+  async function downloadProject() {
+    if (needSignIn("Sign in (free) to save your course.")) return;
+    try { if (await saveText(`${fileBase}.axcourse`, serialize(course), "axcourse", "Autocross course")) setStatus("Saved a copy to this computer."); }
     catch (e) { setStatus(`Save failed: ${e}`); }
   }
-  async function openProject() {
+  async function saveCloud(opts: { force?: boolean; asNew?: boolean } = {}): Promise<void> {
+    setStatus("Saving…");
+    try {
+      const toSave = opts.asNew && cloudRef ? { ...course, name: `${course.name} (copy)` } : course;
+      const r = await saveCourse(toSave, opts.asNew ? null : cloudRef, { force: opts.force });
+      if (r.ok) {
+        setCloudRef(r.ref);
+        if (toSave !== course) setCourse(toSave);
+        setStatus(`Saved to your account${r.ref.version > 1 ? ` (version ${r.ref.version})` : ""}.`);
+        return;
+      }
+      const c = r.conflict;
+      const at = new Date(c.updatedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      if (confirm(`${c.updatedBy} saved a newer version of this course (version ${c.version}, ${at}) after you opened it.\n\nOK: replace it with your version (theirs stays in the version history).\nCancel: keep both, and save yours as a copy.`)) await saveCloud({ force: true });
+      else await saveCloud({ asNew: true });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (e instanceof CloudError && (e.code === "gone" || e.code === "readonly")) {
+        if (confirm(`${msg}\n\nSave it as a new course in your account now?`)) await saveCloud({ asNew: true });
+        else setStatus(msg);
+        return;
+      }
+      setStatus(`Save failed: ${msg}`);
+    }
+  }
+  async function saveProject() {
+    if (!cloudEnabled) return downloadProject();
+    if (needSignIn("Sign in (free) to save your course to your account.")) return;
+    await saveCloud();
+  }
+  function showOpened(c: Course) {
+    change(c);
+    setSelection(null);
+    setTimeout(() => { mapRef.current?.flyTo(c.origin, 18); mapRef.current?.fitCourse(); }, 50);
+  }
+  async function openProjectFile() {
     try {
       const f = await openFile(["axcourse", "json"], "Autocross course");
       if (!f?.text) return;
-      const c = deserialize(f.text);
-      change(c);
-      setSelection(null);
-      setTimeout(() => { mapRef.current?.flyTo(c.origin, 18); mapRef.current?.fitCourse(); }, 50);
-      setStatus(`Opened ${f.name}`);
+      showOpened(deserialize(f.text));
+      setCloudRef(null);
+      setStatus(`Opened ${f.name}${cloudEnabled && signedIn ? ". Save puts it in your account." : ""}`);
     } catch (e) { setStatus(`Open failed: ${e}`); }
+  }
+  async function openProject() {
+    if (cloudEnabled && signedIn) { setCloudDlg("open"); return; }
+    await openProjectFile();
+  }
+  async function openFromCloud(id: string) {
+    setCloudDlg(null);
+    setStatus("Opening…");
+    try {
+      const { course: c, ref } = await openCloudCourse(id);
+      showOpened(c);
+      setCloudRef(ref);
+      setStatus(`Opened ${c.name} (version ${ref.version}).`);
+    } catch (e) { setStatus(`Open failed: ${e instanceof Error ? e.message : e}`); }
   }
   function newProject() {
     if (!confirm("Start a new course? Unsaved changes in the current course will be lost (you can still undo).")) return;
     change({ ...newCourse(mapRef.current?.center()), settings: course.settings });
+    setCloudRef(null);
     setSelection(null);
   }
   async function importKmlFile() {
@@ -233,6 +310,8 @@ export default function App() {
   const selCone = selection?.type === "cone" ? course.cones.find((k) => k.id === selection.id) : undefined;
   const selFeat = selection?.type === "feature" ? course.features.find((f) => f.id === selection.id) : undefined;
   async function exportAs(kind: string) {
+    if (needSignIn("Sign in (free) to export your course.")) return;
+    if (kind === "axcourse") return downloadProject();
     try {
       if (kind === "kml") { if (await saveText(`${fileBase}.kml`, exportKml(course), "kml", "KML")) setStatus("KML exported. Open it in Google Earth."); return; }
       if (kind === "svg") { if (await saveText(`${fileBase}.svg`, exportSvg(course, course.name), "svg", "SVG map")) setStatus("Course map exported."); return; }
@@ -250,6 +329,12 @@ export default function App() {
 
   const set = (s: Partial<Course["settings"]>) => change({ ...course, settings: { ...course.settings, ...s } });
 
+  const onSignedIn = (s: Session) => { setSession(s); setCloudDlg(null); setStatus(`Signed in as ${displayName(s)}.`); };
+  if (cloudEnabled && !authReady) return <div className="gate" />;
+  if (cloudEnabled && !session && !tryMode) {
+    return <SignInGate onSignedIn={onSignedIn} onTry={() => { sessionStorage.setItem("tb.try", "1"); setTryMode(true); }} />;
+  }
+
   return (
     <div className="app">
       <header className="topbar">
@@ -263,7 +348,7 @@ export default function App() {
         <div className="group">
           <button onClick={newProject}>New</button>
           <button onClick={openProject}>Open</button>
-          <button onClick={saveProject}>Save</button>
+          <button onClick={saveProject} title={cloudEnabled ? "Save to your Track Builder account (Ctrl+S)" : "Save the project file (Ctrl+S)"}>Save</button>
           <button onClick={undo} disabled={!past.length} title="Ctrl+Z">Undo</button>
           <button onClick={redo} disabled={!future.length} title="Ctrl+Y">Redo</button>
         </div>
@@ -277,6 +362,7 @@ export default function App() {
             <option value="img-none">Image, no imagery (JPG)</option>
             <option value="svg">Printable map (SVG)</option>
             <option value="kml">Google Earth (KML)</option>
+            {cloudEnabled && <option value="axcourse">Project file to this computer (.axcourse)</option>}
           </select>
         </div>
         <form className="search" onSubmit={(e) => { e.preventDefault(); doSearch(); }}>
@@ -288,6 +374,9 @@ export default function App() {
           <option value="osm">Street map</option>
           <option value="none">No background</option>
         </select>
+        {cloudEnabled && (signedIn
+          ? <button className="account-btn" onClick={() => setCloudDlg("account")} title="Your Track Builder account">👤 {displayName(session)}</button>
+          : <button className="primary account-btn" onClick={() => setCloudDlg({ signIn: "Free to use. Sign in to save your track layouts and share them." })}>Sign in to save</button>)}
         <button className="apex-btn" onClick={() => setApexDlg("account")} title="Sign in to your club's Apex account">☁ {apex ? (apex.orgs.find((o) => o.id === apex.orgId)?.name ?? apex.email ?? "Apex") : "Sign in to Apex"}</button>
         <button onClick={clearCourse} title="Remove all cones, the driving line and the timing lines; keep zones">Clear course</button>
         <button className="primary" onClick={() => setGenOpen(true)}>Auto-generate</button>
@@ -573,6 +662,9 @@ export default function App() {
       {show3D && sim && <Run3D course={course} sim={sim} basemap={basemap} onClose={() => setShow3D(false)} />}
       {genOpen && <GenerateDialog course={course} slalomSpacing={options.slalomSpacing} onCones={(r) => { change({ ...course, line: r.line, baseLine: r.line === r.base ? undefined : r.base, cones: [...course.cones.filter((k) => k.group === "start" || k.group === "finish"), ...r.cones] }); setGenOpen(false); setSelection(null); setStatus(`Placed ${r.cones.length} cones along your line${r.moved ? `, moved ${r.moved} gate(s) to stay on pavement` : ""}${r.dropped ? `, left out ${r.dropped} cone(s) with no room` : ""}. Drag any cone to adjust; Undo to take them back.`); }} onClose={() => setGenOpen(false)} onPickTool={(t) => { setGenOpen(false); setTool(t); }} onApply={(r) => { change({ ...course, line: r.line, cones: [...course.cones.filter((k) => k.group === "start" || k.group === "finish"), ...r.cones] }); setGenOpen(false); setSelection(null); setStatus(`Generated: ${Math.round(r.lengthFt)} ft, ~${r.timeS.toFixed(1)} s, top ${r.maxMph.toFixed(0)} mph${r.crossovers ? `, ${r.crossovers} crossover${r.crossovers > 1 ? "s" : ""}` : ""}. Click Auto-generate again for a different layout.`); }} />}
       {calib && <CalibDialog measured={dist(calib.a, calib.b)} onOk={applyCalibration} onCancel={() => setCalib(null)} />}
+      {cloudDlg === "open" && session && <CloudOpenDialog session={session} currentId={cloudRef?.id} onOpen={(id) => void openFromCloud(id)} onOpenFile={() => { setCloudDlg(null); void openProjectFile(); }} onClose={() => setCloudDlg(null)} />}
+      {cloudDlg === "account" && session && <AccountDialog session={session} onSignedOut={() => { setSession(null); setCloudRef(null); setCloudDlg(null); sessionStorage.removeItem("tb.try"); setTryMode(false); }} onClose={() => setCloudDlg(null)} />}
+      {cloudDlg && typeof cloudDlg === "object" && <SignInDialog reason={cloudDlg.signIn} onSignedIn={onSignedIn} onClose={() => setCloudDlg(null)} />}
       {apexDlg === "account" && <ApexAccountDialog session={apex} onSession={setApex} onClose={() => setApexDlg(null)} />}
       {apexDlg === "link" && <LinkEventDialog session={apex} course={course} stats={{ lengthFt: sim?.lengthFt }} onSignIn={() => setApexDlg("account")} onClose={() => setApexDlg(null)}
         onLinked={(link, message) => { change({ ...course, apexLink: link }); setApexDlg(null); setStatus(message); }} />}
@@ -748,7 +840,8 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
           <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
         <p className="small">Keys: F find pavement, V select, L line, C cone, P pointer, G gate, S slalom, W wall, 1 start, 2 finish, A area, M measure, R rotate pointer, Delete remove, Enter finish shape, Esc cancel, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+S save.</p>
-        {!desktop && <p className="small">Your work is kept in this browser automatically. Use <b>Save</b> to download a .axcourse copy you can open later or on another computer. Prefer an app that works offline at the site? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</p>}
+        {cloudEnabled && <p className="small">Track Builder is free. Sign in with your email to <b>Save</b> courses to your account and <b>Open</b> them on any computer; each save is kept as a version. Export… also offers a project file (.axcourse) for this computer. Clubs, invites and sharing are coming next.{!desktop && <> Prefer an app? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</>}</p>}
+        {!desktop && !cloudEnabled && <p className="small">Your work is kept in this browser automatically. Use <b>Save</b> to download a .axcourse copy you can open later or on another computer. Prefer an app that works offline at the site? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</p>}
         <p className="small">Imagery: Esri World Imagery and USGS The National Map. Speeds come from a point-mass simulation and are estimates. Always walk the course with the Event Chair and Safety Steward.</p>
         <div className="actions">{ver && <span className="small" style={{ marginRight: "auto" }}>Version {ver}</span>}{desktop && <button onClick={onCheckUpdates}>Check for updates</button>}<button className="primary" onClick={onClose}>Got it</button></div>
       </div>

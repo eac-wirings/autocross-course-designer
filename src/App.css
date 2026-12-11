@@ -146,3 +146,30 @@ h3 .mini { float: right; font-size: 11px; padding: 1px 6px; }
 .topbar .brand-club { color: #fff; font-weight: 800; }
 .topbar .promo { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: rgba(249, 115, 22, 0.15); border: 1px solid rgba(249, 115, 22, 0.6); color: #fed7aa; white-space: nowrap; }
 .topbar .promo:hover { background: rgba(249, 115, 22, 0.3); color: #fff; }
+
+/* Track Builder account: sign-in gate, dialogs, cloud course list */
+.gate { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at top, #1d2836, var(--bg) 70%); overflow: auto; }
+.gate-card { width: 440px; max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 26px; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+.gate-brand { font-size: 20px; margin-bottom: 10px; }
+.gate-lead { color: var(--muted); margin: 0 0 10px; line-height: 1.5; }
+.gate-free { margin: 0 0 16px; line-height: 1.5; }
+.gate-try { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.signin-form { display: flex; flex-direction: column; gap: 10px; }
+.signin-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.signin-form input { padding: 8px 10px; font-size: 14px; color: var(--text); }
+.signin-form input.code { letter-spacing: 6px; font-size: 20px; text-align: center; }
+.signin-form button.primary { padding: 8px 12px; }
+.signin-form p { margin: 0; }
+.signin-form .err, .modal .err { color: #fca5a5; margin: 4px 0 0; }
+.account-btn { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.modal input.filter { width: 100%; margin-bottom: 8px; padding: 6px 8px; }
+.course-lists { max-height: 55vh; overflow: auto; }
+.course-lists h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 12px 0 6px; }
+.course-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.course-list li { display: flex; gap: 6px; align-items: stretch; }
+.course-list li.current .course-open { border-color: var(--accent); }
+.course-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 7px 10px; }
+.course-list .del { font-size: 12px; color: #fca5a5; }
+.gate-brand { font-weight: 700; color: var(--accent); }
+.gate-brand .brand-club { color: #fff; font-weight: 800; }
+.gate button.link, .modal button.link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: inherit; }

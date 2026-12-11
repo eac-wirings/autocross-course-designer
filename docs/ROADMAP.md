@@ -2,69 +2,57 @@
 
 Track Builder runs in two places from the same code: the website at
 **track.apexsites.club** and the desktop app (Windows, Mac, Linux).
-Accounts, clubs and storage live in **Apex** (studio.apexsites.club),
-not in this repo. This repo only calls Apex's API.
+Accounts, clubs, saved courses and sharing live in Track Builder's own
+**Supabase** project (separate from Apex). The database setup is in
+`supabase/migrations/` and deploys to Supabase when it is merged to `main`.
+Apex stays an optional connection for linking courses to events and
+publishing community track maps.
 
-## Now: the website
+## Done
 
-- [x] Website build and hosting config (`amplify.yml`, AWS Amplify)
-- [x] Sign in with an existing ApexSites.club club account from the website
-- [ ] Hosting live at track.apexsites.club
+- [x] Website at track.apexsites.club (AWS Amplify, `amplify.yml`)
+- [x] Sign in with an ApexSites.club club account (for Apex features)
 
-Anyone can design, check, run the 3D view and export without an account.
-Signing in is needed only to link a course to an event or to publish a
-community track map.
+## Now: free accounts and cloud save
 
-## Next: free accounts and clubs (Apex work)
+Turned on by `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at
+build time; without them the app works as before, with no sign-in.
 
-Today an Apex account always comes with a paid club website (after a
-14-day trial). Track Builder needs a free account that isn't tied to a
-website.
+- [x] Database: profiles, groups, members, invites, courses, versions,
+      shares, background-image storage, all behind row-level security
+- [x] Sign-in screen: email a 6-digit code (or click the link); the same
+      code creates the free account. Works in the browser and desktop app.
+- [x] "Try it without an account": everything works, but Save and Export
+      ask you to sign in. The course stays open when you do.
+- [x] Save to your account, Open from it on any computer; every save is
+      kept as a version (latest 50)
+- [x] Warning before overwriting someone else's newer save (replace it,
+      or keep both)
+- [ ] Supabase set-up: Site URL and redirect URLs, sign-in email with
+      the code (`{{ .Token }}`), own email sender (Resend)
+- [ ] Build settings in Amplify and in GitHub repository variables
 
-- **Create a free account** from Track Builder: name, email, password.
-- **Set up a club, or join one.** The person who sets up a club is its
-  admin and invites others; members join by invite. A club without a
-  website is a "Track Builder" club on a free plan, with no trial clock.
-  This follows the existing free **Sponsor** club type.
-- **Sign-in approval works for free accounts.** Apex's approval page is
-  currently inside the paid dashboard.
-- **Track Builder sees free clubs.** The app API currently lists only
-  clubs with Apex, so a free club couldn't publish track maps.
-- **Upgrade path:** "Get a website" turns the same club into an Apex
-  trial and creates its site, keeping its courses and track maps.
+## Next: clubs and invites
 
-Build this in Apex's standalone sign-up (the separation plan), not in
-Launchpad: Apex is moving off Launchpad.
-
-## Then: saved courses your club can see
-
-- **Cloud save** of courses to the club, alongside Save to file.
-- **Club course library:** everyone in the club can open the club's
-  courses; editors and admins can change them, viewers can only look.
-- **Versions:** keep earlier versions when a course is saved again, so
-  nobody loses work to someone else's change.
-- **Open from anywhere:** start on the website, finish in the desktop
-  app, and the other way round.
+- Create a club; the creator is its owner.
+- Invite by email (owners); the invite link signs a new person up or
+  adds an existing user. Roles: owner, editor, viewer.
+- Save a course into a club; everyone in the club can open it, editors
+  can change it.
+- Link a club to its ApexSites.club organization (optional).
 
 ## Then: sharing
 
-- **Share link:** a read-only link to a course (map, cones, line, 3D
-  run-through) for people without an account, such as a Safety Steward
-  or a host club.
-- **Share with another club:** copy a course into another club's library.
-- Linking courses to events and community track maps already exist for
-  clubs with an ApexSites.club website.
+- Share a course with a registered user by email (viewer or editor).
+- Read-only link that opens without an account (map, cones, line, 3D),
+  for a Safety Steward or a host club.
+- Version history: see earlier saves and restore one.
+- Copy a course into another club.
 
-## Later: desktop apps require a free account
+## Later
 
-Once free sign-up is live in production, the desktop apps ask people to
-sign in on first launch, to grow the club community.
-
-- Sign in once; the app stays signed in.
-- Never lock anyone out offline (no signal at the site): if Apex can't
-  be reached, the app keeps working.
-- Don't turn this on before free sign-up is live, or new users can't get
-  in at all.
+- Live co-editing: see who else has the course open (Supabase Realtime).
+- Thumbnails in the Open list.
 
 ## Ideas
 

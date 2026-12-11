@@ -14,6 +14,7 @@
     "test": "node scripts/check-encoding.mjs && tsx scripts/gen-smoke.ts && tsx scripts/rules-smoke.ts && tsx scripts/wand-smoke.ts && tsx scripts/shapes-smoke.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-fs": "^2.7.1",
