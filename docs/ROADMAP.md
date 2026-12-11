@@ -20,7 +20,7 @@ build time; without them the app works as before, with no sign-in.
 
 - [x] Database: profiles, groups, members, invites, courses, versions,
       shares, background-image storage, all behind row-level security
-- [x] Sign-in screen: email a 6-digit code (or click the link); the same
+- [x] Sign-in screen: email a sign-in code (or click the link); the same
       code creates the free account. Works in the browser and desktop app.
 - [x] "Try it without an account": everything works, but Save and Export
       ask you to sign in. The course stays open when you do.

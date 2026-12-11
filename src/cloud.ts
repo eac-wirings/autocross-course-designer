@@ -47,7 +47,7 @@ export function onAuthChange(cb: (s: Session | null) => void): () => void {
   return () => data.subscription.unsubscribe();
 }
 
-/** Emails a 6-digit sign-in code (and a sign-in link). New emails get an account automatically. */
+/** Emails a sign-in code (and a sign-in link). New emails get an account automatically. */
 export async function sendSignInCode(email: string): Promise<void> {
   const web = typeof window !== "undefined" && /^https?:$/.test(location.protocol) && !("__TAURI_INTERNALS__" in window);
   const { error } = await sb().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: web ? location.origin : undefined } });

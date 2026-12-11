@@ -9,7 +9,7 @@ import {
 const errText = (e: unknown) => (e instanceof CloudError || e instanceof Error ? e.message : String(e));
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
-/** Email → 6-digit code → signed in. */
+/** Email → code (6–10 digits, set in Supabase) → signed in. */
 function SignInForm({ onSignedIn }: { onSignedIn(s: Session): void }) {
   const [email, setEmail] = useState(() => localStorage.getItem("tb.lastEmail") ?? "");
   const [sent, setSent] = useState(false);
@@ -25,7 +25,7 @@ function SignInForm({ onSignedIn }: { onSignedIn(s: Session): void }) {
     finally { setBusy(false); }
   };
   const verify = async () => {
-    if (code.replace(/\D/g, "").length < 6) { setMsg("Enter the 6-digit code from the email."); return; }
+    if (code.replace(/\D/g, "").length < 6) { setMsg("Enter the code from the email."); return; }
     setBusy(true); setMsg("");
     try { onSignedIn(await verifySignInCode(email, code)); }
     catch (e) { setMsg(errText(e)); }
@@ -42,8 +42,8 @@ function SignInForm({ onSignedIn }: { onSignedIn(s: Session): void }) {
         </>
       ) : (
         <>
-          <p className="small">We sent a 6-digit code to <b>{email.trim()}</b>. It can take a minute; check spam too. You can also click the link in the email.</p>
-          <label>Code<input inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="code" /></label>
+          <p className="small">We sent a sign-in code to <b>{email.trim()}</b>. It can take a minute; check spam too. You can also click the link in the email.</p>
+          <label>Code<input inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={10} value={code} onChange={(e) => setCode(e.target.value)} placeholder="12345678" className="code" /></label>
           <button className="primary" type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in"}</button>
           <p className="small"><button type="button" className="link" onClick={() => { setSent(false); setMsg(""); }}>Use a different email</button> · <button type="button" className="link" disabled={busy} onClick={() => void send()}>Send a new code</button></p>
         </>
