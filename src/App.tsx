@@ -7,8 +7,9 @@ import { loadSession, openInBrowser, type ApexSession } from "./apex";
 
 const PROMO_URL = "https://apexsites.club/?utm_source=track-builder&utm_medium=app&utm_campaign=title-bar";
 import type { Session } from "@supabase/supabase-js";
-import { CloudError, cloudEnabled, displayName, getSession, onAuthChange, openCloudCourse, saveCourse, type CloudRef } from "./cloud";
-import { AccountDialog, CloudOpenDialog, SignInDialog, SignInGate } from "./CloudDialogs";
+import { CloudError, cloudEnabled, displayName, getSession, inviteInfo, loadClubStatus, onAuthChange, openCloudCourse, saveCourse, type ClubStatus, type CloudRef } from "./cloud";
+import { CloudOpenDialog, SignInDialog, SignInGate } from "./CloudDialogs";
+import { ClubDialog, ClubGate, InviteGate } from "./ClubDialogs";
 import { ApexAccountDialog, CommunityDialog, LinkEventDialog, ShareSiteDialog } from "./ApexDialogs";
 import { conesForLine, generateCourse, type GenResult, type GenStats, type StraightStyle } from "./generate";
 import { deserialize, exportKml, exportSvg, importKml, openFile, saveBase64, saveText, serialize } from "./io";
@@ -23,6 +24,19 @@ import { addArea, cutAway, smoothOutline } from "./shapes";
 
 const AUTOSAVE_KEY = "acd.autosave.v1";
 const CLOUD_REF_KEY = "tb.cloudRef";
+
+/** An invite link (?invite=…) is kept for this tab until it's accepted or dismissed. */
+function takeInviteToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const u = new URL(location.href);
+  const t = u.searchParams.get("invite");
+  if (t && /^[0-9a-f]{16,128}$/i.test(t)) {
+    sessionStorage.setItem("tb.invite", t);
+    u.searchParams.delete("invite");
+    history.replaceState(null, "", u.pathname + u.search + u.hash);
+  }
+  return sessionStorage.getItem("tb.invite");
+}
 
 function loadCloudRef(): CloudRef | null {
   try { const s = localStorage.getItem(CLOUD_REF_KEY); return s ? (JSON.parse(s) as CloudRef) : null; } catch { return null; }
@@ -90,10 +104,25 @@ export default function App() {
   const [cloudRef, setCloudRefRaw] = useState<CloudRef | null>(loadCloudRef);
   const setCloudRef = (r: CloudRef | null) => { setCloudRefRaw(r); if (r) localStorage.setItem(CLOUD_REF_KEY, JSON.stringify(r)); else localStorage.removeItem(CLOUD_REF_KEY); };
   const [cloudDlg, setCloudDlg] = useState<null | "open" | "account" | { signIn: string }>(null);
+  const [inviteToken, setInviteTokenRaw] = useState<string | null>(() => (cloudEnabled ? takeInviteToken() : null));
+  const clearInvite = () => { sessionStorage.removeItem("tb.invite"); setInviteTokenRaw(null); };
+  const [gateInvite, setGateInvite] = useState<{ groupName: string; email: string } | null>(null);
+  useEffect(() => {
+    if (inviteToken) inviteInfo(inviteToken).then((i) => setGateInvite(i && !i.expired && !i.accepted ? i : null)).catch(() => {});
+  }, [inviteToken]);
+  // Clubs the signed-in person is in, has asked to join, or is invited to. "failed" lets them work without the club step.
+  const [clubStatus, setClubStatus] = useState<ClubStatus | null | "failed">(null);
+  const userId = session?.user.id;
+  const reloadClubs = useCallback(() => {
+    if (!userId) return;
+    loadClubStatus(userId).then(setClubStatus).catch((e) => { setClubStatus("failed"); setStatus(`Couldn't load your club: ${e instanceof Error ? e.message : e}`); });
+  }, [userId]);
+  useEffect(() => { reloadClubs(); }, [reloadClubs]);
+  const clubs = clubStatus && clubStatus !== "failed" ? clubStatus.clubs : [];
   useEffect(() => {
     if (!cloudEnabled) return;
     getSession().then((s) => { setSession(s); setAuthReady(true); });
-    return onAuthChange((s) => setSession(s));
+    return onAuthChange((s) => setSession((prev) => (prev?.access_token === s?.access_token ? prev : s)));
   }, []);
   const signedIn = !!session;
   /** In try mode, saving and exporting ask the person to sign in first. */
@@ -195,11 +224,16 @@ export default function App() {
     setStatus("Saving…");
     try {
       const toSave = opts.asNew && cloudRef ? { ...course, name: `${course.name} (copy)` } : course;
-      const r = await saveCourse(toSave, opts.asNew ? null : cloudRef, { force: opts.force });
+      const isNew = opts.asNew || !cloudRef;
+      const club = clubs.find((k) => k.role !== "viewer");
+      const r = await saveCourse(toSave, opts.asNew ? null : cloudRef, { force: opts.force, groupId: isNew ? club?.id : undefined });
       if (r.ok) {
         setCloudRef(r.ref);
         if (toSave !== course) setCourse(toSave);
-        setStatus(`Saved to your account${r.ref.version > 1 ? ` (version ${r.ref.version})` : ""}.`);
+        const sharedWith = clubs.find((k) => k.id === r.ref.groupId)?.name;
+        setStatus(isNew
+          ? `Saved to your account${sharedWith ? ` and shared with ${sharedWith}. To keep it to yourself, pick "Only me" in Open` : ""}.`
+          : `Saved${sharedWith ? ` (shared with ${sharedWith})` : " to your account"}${r.ref.version > 1 ? `, version ${r.ref.version}` : ""}.`);
         return;
       }
       const c = r.conflict;
@@ -331,8 +365,16 @@ export default function App() {
 
   const onSignedIn = (s: Session) => { setSession(s); setCloudDlg(null); setStatus(`Signed in as ${displayName(s)}.`); };
   if (cloudEnabled && !authReady) return <div className="gate" />;
-  if (cloudEnabled && !session && !tryMode) {
-    return <SignInGate onSignedIn={onSignedIn} onTry={() => { sessionStorage.setItem("tb.try", "1"); setTryMode(true); }} />;
+  const signedOut = () => { setSession(null); setClubStatus(null); setCloudRef(null); setCloudDlg(null); sessionStorage.removeItem("tb.try"); setTryMode(false); };
+  if (cloudEnabled && !session && (!tryMode || inviteToken)) {
+    return <SignInGate invite={gateInvite} onSignedIn={onSignedIn} onTry={() => { clearInvite(); sessionStorage.setItem("tb.try", "1"); setTryMode(true); }} />;
+  }
+  if (cloudEnabled && session && inviteToken) {
+    return <InviteGate token={inviteToken} session={session} onDone={() => { clearInvite(); reloadClubs(); }} />;
+  }
+  if (cloudEnabled && session && clubStatus === null) return <div className="gate" />;
+  if (cloudEnabled && session && clubStatus && clubStatus !== "failed" && !clubStatus.clubs.length && !clubStatus.requests.length) {
+    return <ClubGate session={session} status={clubStatus} onChanged={reloadClubs} onSignedOut={signedOut} />;
   }
 
   return (
@@ -375,7 +417,7 @@ export default function App() {
           <option value="none">No background</option>
         </select>
         {cloudEnabled && (signedIn
-          ? <button className="account-btn" onClick={() => setCloudDlg("account")} title="Your Track Builder account">👤 {displayName(session)}</button>
+          ? <button className="account-btn" onClick={() => setCloudDlg("account")} title="Your account and club">👤 {displayName(session)}{clubs[0] ? ` · ${clubs[0].name}` : clubStatus && clubStatus !== "failed" && clubStatus.requests.length ? " · waiting to join" : ""}</button>
           : <button className="primary account-btn" onClick={() => setCloudDlg({ signIn: "Free to use. Sign in to save your track layouts and share them." })}>Sign in to save</button>)}
         <button className="apex-btn" onClick={() => setApexDlg("account")} title="Sign in to your club's Apex account">☁ {apex ? (apex.orgs.find((o) => o.id === apex.orgId)?.name ?? apex.email ?? "Apex") : "Sign in to Apex"}</button>
         <button onClick={clearCourse} title="Remove all cones, the driving line and the timing lines; keep zones">Clear course</button>
@@ -662,8 +704,9 @@ export default function App() {
       {show3D && sim && <Run3D course={course} sim={sim} basemap={basemap} onClose={() => setShow3D(false)} />}
       {genOpen && <GenerateDialog course={course} slalomSpacing={options.slalomSpacing} onCones={(r) => { change({ ...course, line: r.line, baseLine: r.line === r.base ? undefined : r.base, cones: [...course.cones.filter((k) => k.group === "start" || k.group === "finish"), ...r.cones] }); setGenOpen(false); setSelection(null); setStatus(`Placed ${r.cones.length} cones along your line${r.moved ? `, moved ${r.moved} gate(s) to stay on pavement` : ""}${r.dropped ? `, left out ${r.dropped} cone(s) with no room` : ""}. Drag any cone to adjust; Undo to take them back.`); }} onClose={() => setGenOpen(false)} onPickTool={(t) => { setGenOpen(false); setTool(t); }} onApply={(r) => { change({ ...course, line: r.line, cones: [...course.cones.filter((k) => k.group === "start" || k.group === "finish"), ...r.cones] }); setGenOpen(false); setSelection(null); setStatus(`Generated: ${Math.round(r.lengthFt)} ft, ~${r.timeS.toFixed(1)} s, top ${r.maxMph.toFixed(0)} mph${r.crossovers ? `, ${r.crossovers} crossover${r.crossovers > 1 ? "s" : ""}` : ""}. Click Auto-generate again for a different layout.`); }} />}
       {calib && <CalibDialog measured={dist(calib.a, calib.b)} onOk={applyCalibration} onCancel={() => setCalib(null)} />}
-      {cloudDlg === "open" && session && <CloudOpenDialog session={session} currentId={cloudRef?.id} onOpen={(id) => void openFromCloud(id)} onOpenFile={() => { setCloudDlg(null); void openProjectFile(); }} onClose={() => setCloudDlg(null)} />}
-      {cloudDlg === "account" && session && <AccountDialog session={session} onSignedOut={() => { setSession(null); setCloudRef(null); setCloudDlg(null); sessionStorage.removeItem("tb.try"); setTryMode(false); }} onClose={() => setCloudDlg(null)} />}
+      {cloudDlg === "open" && session && <CloudOpenDialog session={session} clubs={clubs} currentId={cloudRef?.id} onOpen={(id) => void openFromCloud(id)} onOpenFile={() => { setCloudDlg(null); void openProjectFile(); }}
+        onClubChanged={(id, groupId) => { if (cloudRef?.id === id) setCloudRef({ ...cloudRef, groupId }); }} onClose={() => setCloudDlg(null)} />}
+      {cloudDlg === "account" && session && <ClubDialog session={session} status={clubStatus && clubStatus !== "failed" ? clubStatus : { clubs: [], requests: [], invites: [] }} onChanged={reloadClubs} onSignedOut={signedOut} onClose={() => setCloudDlg(null)} />}
       {cloudDlg && typeof cloudDlg === "object" && <SignInDialog reason={cloudDlg.signIn} onSignedIn={onSignedIn} onClose={() => setCloudDlg(null)} />}
       {apexDlg === "account" && <ApexAccountDialog session={apex} onSession={setApex} onClose={() => setApexDlg(null)} />}
       {apexDlg === "link" && <LinkEventDialog session={apex} course={course} stats={{ lengthFt: sim?.lengthFt }} onSignIn={() => setApexDlg("account")} onClose={() => setApexDlg(null)}
@@ -840,7 +883,7 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
           <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
         <p className="small">Keys: F find pavement, V select, L line, C cone, P pointer, G gate, S slalom, W wall, 1 start, 2 finish, A area, M measure, R rotate pointer, Delete remove, Enter finish shape, Esc cancel, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+S save.</p>
-        {cloudEnabled && <p className="small">Track Builder is free. Sign in with your email to <b>Save</b> courses to your account and <b>Open</b> them on any computer; each save is kept as a version. Export… also offers a project file (.axcourse) for this computer. Clubs, invites and sharing are coming next.{!desktop && <> Prefer an app? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</>}</p>}
+        {cloudEnabled && <p className="small">Track Builder is free. Sign in with your email to <b>Save</b> courses to your account and <b>Open</b> them on any computer; each save is kept as a version. New courses are shared with your club, so club members can open them; pick "Only me" in Open to keep one private. Click your name to manage your club and invite people. Export… also offers a project file (.axcourse) for this computer.{!desktop && <> Prefer an app? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</>}</p>}
         {!desktop && !cloudEnabled && <p className="small">Your work is kept in this browser automatically. Use <b>Save</b> to download a .axcourse copy you can open later or on another computer. Prefer an app that works offline at the site? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</p>}
         <p className="small">Imagery: Esri World Imagery and USGS The National Map. Speeds come from a point-mass simulation and are estimates. Always walk the course with the Event Chair and Safety Steward.</p>
         <div className="actions">{ver && <span className="small" style={{ marginRight: "auto" }}>Version {ver}</span>}{desktop && <button onClick={onCheckUpdates}>Check for updates</button>}<button className="primary" onClick={onClose}>Got it</button></div>

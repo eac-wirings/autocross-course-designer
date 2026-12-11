@@ -173,3 +173,27 @@ h3 .mini { float: right; font-size: 11px; padding: 1px 6px; }
 .gate-brand { font-weight: 700; color: var(--accent); }
 .gate-brand .brand-club { color: #fff; font-weight: 800; }
 .gate button.link, .modal button.link { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: inherit; }
+/* clubs */
+.gate-h { margin: 6px 0 8px; font-size: 18px; }
+.gate-invite { background: rgba(56,189,248,.12); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; }
+.gate-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.club-picker { display: flex; flex-direction: column; gap: 10px; }
+.club-picker .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.club-picker .field input { padding: 8px 10px; font-size: 14px; color: var(--text); }
+.club-picker p { margin: 0; }
+.club-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.club-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.club-row.invite { border-color: var(--accent); }
+.club-row .row-actions, .row-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.club-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.club-tabs button.active { border-color: var(--accent); color: var(--accent); }
+.club-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 15px !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--text) !important; }
+.club-edit, .club-invite { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.club-edit input, .club-invite input { flex: 1; min-width: 160px; padding: 6px 8px; }
+.invite-made { border: 1px dashed var(--accent); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.invite-made p { margin: 0 0 6px; }
+a.btn { display: inline-block; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); text-decoration: none; color: var(--text); font-size: 13px; }
+a.btn.primary { background: var(--accent); color: #0b1220; border-color: var(--accent); }
+.small.ok { color: #86efac; }
+.course-list .share-sel { font-size: 12px; max-width: 150px; }
+.club-title button.link { font-size: 12px; font-weight: 400; }

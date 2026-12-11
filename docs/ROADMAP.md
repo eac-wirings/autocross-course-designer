@@ -28,18 +28,24 @@ build time; without them the app works as before, with no sign-in.
       kept as a version (latest 50)
 - [x] Warning before overwriting someone else's newer save (replace it,
       or keep both)
-- [ ] Supabase set-up: Site URL and redirect URLs, sign-in email with
+- [x] Supabase set-up: Site URL and redirect URLs, sign-in email with
       the code (`{{ .Token }}`), own email sender (Resend)
-- [ ] Build settings in Amplify and in GitHub repository variables
+- [x] Build settings in Amplify and in GitHub repository variables
 
-## Next: clubs and invites
+## Now: clubs and invites
 
-- Create a club; the creator is its owner.
-- Invite by email (owners); the invite link signs a new person up or
-  adds an existing user. Roles: owner, editor, viewer.
-- Save a course into a club; everyone in the club can open it, editors
-  can change it.
-- Link a club to its ApexSites.club organization (optional).
+- [x] After the first sign-in, pick your club: find it and ask to join (an
+      admin lets you in), accept an invite, or add a new club (you become
+      its admin). Asking to join is enough to start using the app.
+- [x] Invite by email (admins): makes a 14-day link to email or copy; the
+      invited person also sees it when they sign in with that email.
+- [x] Roles: Admin (owner), Member (editor), Viewer. Admins approve join
+      requests, change roles, remove members; a club keeps one admin.
+- [x] New courses are shared with your club; Open shows club courses and
+      lets the owner switch a course to "Only me" or another club.
+- [ ] Invite emails sent by Track Builder itself (now: the admin's own
+      email app via the "Email the invite" button)
+- [ ] Link a club to its ApexSites.club organization (optional).
 
 ## Then: sharing
 
