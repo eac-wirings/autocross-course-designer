@@ -47,6 +47,8 @@ interface Props {
   mode: "site" | "course";
   /** A shape drawn with the Cut or Add tool. */
   onShapeOp(op: "cut" | "add", pts: Pt[]): void;
+  /** Acknowledge a safety & rules issue from the map (✓ OK). */
+  onAck(iss: Issue): void;
   ref?: Ref<MapHandle>;
 }
 
@@ -611,17 +613,28 @@ export default function MapEditor(props: Props) {
         return [add(add(ro.fp, scale(d, s0)), scale(l, half)), add(add(ro.fp, scale(d, s1)), scale(l, half)), add(add(ro.fp, scale(d, s1)), scale(l, -half)), add(add(ro.fp, scale(d, s0)), scale(l, -half))].map(ll);
       };
       const okLen = Math.min(ro.free, ro.need);
-      if (okLen > 0) L.polygon(band(0, okLen), { color: "#22c55e", weight: 1, fillColor: "#22c55e", fillOpacity: 0.18, interactive: false }).addTo(layer);
-      if (ro.free < ro.need) L.polygon(band(ro.free, ro.need), { color: "#ef4444", weight: 2, dashArray: "4 4", fillColor: "#ef4444", fillOpacity: 0.22, interactive: false }).addTo(layer);
+      // A short runout the designer acknowledged: keep the green part, drop the red warning and label.
+      const roIssue = issues.find((i) => i.title.startsWith("Finish runout"));
       const short = ro.free < ro.need;
-      const bf = short && ro.blockerId ? c.features.find((f) => f.id === ro.blockerId) : undefined;
+      const acked = short && !roIssue;
+      if (okLen > 0) L.polygon(band(0, okLen), { color: "#22c55e", weight: 1, fillColor: "#22c55e", fillOpacity: 0.18, interactive: false }).addTo(layer);
+      if (short && !acked) L.polygon(band(ro.free, ro.need), { color: "#ef4444", weight: 2, dashArray: "4 4", fillColor: "#ef4444", fillOpacity: 0.22, interactive: false }).addTo(layer);
+      const bf = short && !acked && ro.blockerId ? c.features.find((f) => f.id === ro.blockerId) : undefined;
       if (bf) {
         if (bf.pts.length === 1) L.circleMarker(ll(bf.pts[0]), { radius: 14, color: "#ef4444", weight: 3, fill: false, interactive: false }).addTo(layer);
         else if (bf.closed) L.polygon(bf.pts.map(ll), { color: "#ef4444", weight: 4, fill: false, interactive: false }).addTo(layer);
         else L.polyline(bf.pts.map(ll), { color: "#ef4444", weight: 6, interactive: false }).addTo(layer);
       }
       const tip = add(ro.fp, scale(d, ro.need + 10));
-      L.marker(ll(tip), { interactive: false, icon: L.divIcon({ className: `runout-label${short ? " short" : ""}`, iconSize: [190, 46], iconAnchor: [95, 23], html: `Runout: need ${Math.round(ro.need)} ft at ${Math.round(ro.finishMph)} mph<br>${short ? `clear ${Math.round(ro.free)} ft, stopped by ${ro.blocker || "?"}${bf ? " (outlined)" : ""}` : `clear ${ro.free >= ro.need + 195 ? Math.round(ro.need + 200) + "+" : Math.round(ro.free)} ft ✓`}` }) }).addTo(layer);
+      if (!acked) {
+        const html = `Runout: need ${Math.round(ro.need)} ft at ${Math.round(ro.finishMph)} mph<br>${short ? `clear ${Math.round(ro.free)} ft, stopped by ${ro.blocker || "?"}${bf ? " (outlined)" : ""}<br><button class="ack" title="Acknowledge: you've reviewed this and it's not a problem here">✓ OK</button>` : `clear ${ro.free >= ro.need + 195 ? Math.round(ro.need + 200) + "+" : Math.round(ro.free)} ft ✓`}`;
+        const mk = L.marker(ll(tip), { interactive: short, keyboard: false, icon: L.divIcon({ className: `runout-label${short ? " short" : ""}`, iconSize: short ? [210, 66] : [190, 46], iconAnchor: short ? [105, 33] : [95, 23], html }) });
+        if (short && roIssue) mk.on("click", (e) => {
+          L.DomEvent.stop(e);
+          if ((e.originalEvent?.target as HTMLElement | null)?.closest("button")) latest.current.onAck(roIssue);
+        });
+        mk.addTo(layer);
+      }
     }
 
     for (const [l, label] of [[c.start, "START"], [c.finish, "FINISH"]] as const) {
@@ -652,7 +665,20 @@ export default function MapEditor(props: Props) {
     for (const iss of issues) {
       if (!iss.at || iss.severity === "info") continue;
       const col = iss.severity === "error" ? "#ef4444" : "#f59e0b";
-      L.circleMarker(ll(iss.at), { radius: 11, color: col, weight: 2, fill: false, dashArray: "3 3", interactive: false }).addTo(layer);
+      // With the Select tool, click a warning ring to see it and acknowledge it from the map.
+      const pick = tool === "select";
+      const ring = L.circleMarker(ll(iss.at), { radius: 11, color: col, weight: 2, fill: pick, fillOpacity: 0, dashArray: "3 3", interactive: pick, bubblingMouseEvents: false });
+      if (pick) {
+        const box = document.createElement("div");
+        box.className = "issue-pop";
+        const t = document.createElement("b"); t.textContent = iss.title;
+        const p = document.createElement("div"); p.textContent = iss.detail;
+        const ok = document.createElement("button"); ok.className = "ack"; ok.textContent = "✓ OK"; ok.title = "Acknowledge: you've reviewed this and it's not a problem here";
+        ok.onclick = () => { mapRef.current?.closePopup(); latest.current.onAck(iss); };
+        box.append(t, p, ok);
+        ring.bindPopup(box, { maxWidth: 260 });
+      }
+      ring.addTo(layer);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.course, props.sim, props.selection, props.tool, props.issues, straightFrom]);

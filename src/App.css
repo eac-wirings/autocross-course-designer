@@ -124,7 +124,10 @@ h3 .mini { float: right; font-size: 11px; padding: 1px 6px; }
 
 .fac-icon div { width: 24px; height: 24px; border-radius: 50%; background: #0f172a; border: 2px solid; display: grid; place-items: center; font-size: 14px; line-height: 1; }
 .runout-label { background: rgba(15, 23, 42, 0.85); border: 1px solid #22c55e; border-radius: 6px; color: #dcfce7; font-size: 11px; padding: 3px 6px; text-align: center; white-space: nowrap; }
-.runout-label.short { border-color: #ef4444; color: #fecaca; }
+.runout-label.short { border-color: #ef4444; color: #fecaca; cursor: default; }
+.runout-label button.ack, .issue-pop button.ack { margin-top: 3px; font-size: 11px; padding: 1px 8px; cursor: pointer; color: #e2e8f0; background: #1f2833; border: 1px solid #64748b; border-radius: 4px; }
+.issue-pop b { display: block; margin-bottom: 3px; }
+.issue-pop div { font-size: 12px; margin-bottom: 4px; }
 .emo { display: inline-block; width: 18px; font-weight: normal; }
 
 .update-banner { display: flex; gap: 8px; align-items: center; padding: 6px 12px; background: #0c4a6e; color: #e0f2fe; border-bottom: 1px solid #0284c7; font-size: 13px; position: relative; z-index: 1100; }

@@ -410,6 +410,7 @@ export default function App() {
             course={course}
             sim={sim}
             issues={issues}
+            onAck={(iss) => setAck(iss, true)}
             tool={tool}
             featureKind={featureKind}
             options={options}
@@ -742,7 +743,7 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
           <li><b>Find the site.</b> Search an address or "lat, lng", or import a Google Earth Pro screenshot (<i>Import image</i>, then set its scale) or KML of placemarks you traced in Google Earth.</li>
           <li><b>Define zones.</b> The fastest way is <b>Find pavement</b>: click inside a lot or runway and the app outlines it from the aerial photo (Shift-click to add more, adjust Tolerance to grow or shrink). Or draw zones by hand under <i>Site zones</i>: draw the <b>Course area</b> (where the course may go), the <b>Paddock</b>, and any <b>Don't use</b> areas, plus grid and spectator areas. Draw rectangles with two corner clicks, or switch to Polygon for odd shapes. Then mark light poles, curbs, buildings/fences and surface hazards under <i>Site objects</i>.</li>
           <li><b>Design.</b> Draw the <b>driving line</b> from start to finish, place the start and finish lines, then gates, slaloms, pointer cones and walls. Or switch to <b>🏁 Course</b>, place the start and finish lines, draw your path with <i>Driving line</i>, and click <i>Auto-generate cones</i> to place gates, pointers and the finish chute along it (it can also design the path for you). <i>Clear course</i> removes cones, line and timing lines but keeps your zones. Use the 🔒 in the Zones list (or <i>Lock all</i>) so finished zones can't be changed by accident.</li>
-          <li><b>Check.</b> The right panel re-checks every change: 25 ft to solid objects (50 ft with karts), 75 ft to people, pavement edges, top speed (mid‑60s mph), long acceleration zones, slalom spacing, gate width, finish runout and aim, and worker coverage. Click an item to jump to it. If you've reviewed a warning and it isn't a problem at your site, click ✓ OK to acknowledge it; it's saved with the project and can be undone under Acknowledged.</li>
+          <li><b>Check.</b> The right panel re-checks every change: 25 ft to solid objects (50 ft with karts), 75 ft to people, pavement edges, top speed (mid‑60s mph), long acceleration zones, slalom spacing, gate width, finish runout and aim, and worker coverage. Click an item to jump to it. If you've reviewed a warning and it isn't a problem at your site, click ✓ OK to acknowledge it (in this list, on the red runout label, or by clicking a warning ring on the map with Select); it's saved with the project and can be undone under Acknowledged.</li>
           <li><b>Drive it.</b> <i>3D run-through</i> drives the simulated line in driver, chase or free-orbit view.</li>
           <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
