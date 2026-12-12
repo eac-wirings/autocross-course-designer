@@ -197,3 +197,18 @@ a.btn.primary { background: var(--accent); color: #0b1220; border-color: var(--a
 .small.ok { color: #86efac; }
 .course-list .share-sel { font-size: 12px; max-width: 150px; }
 .club-title button.link { font-size: 12px; font-weight: 400; }
+
+/* Toolbar dropdown menus */
+.topbar { z-index: 1200; }
+.menu { position: relative; }
+.menu-btn { white-space: nowrap; }
+.menu-btn .caret { font-size: 10px; opacity: .7; margin-left: 2px; }
+.menu-btn.on { border-color: var(--accent); }
+.menu-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 2000; min-width: 220px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: flex; flex-direction: column; }
+.menu-list.right { left: auto; right: 0; }
+.menu-list > button { display: flex; justify-content: space-between; align-items: center; gap: 16px; text-align: left; background: none; border: none; padding: 6px 10px; border-radius: 5px; white-space: nowrap; }
+.menu-list > button:hover:not(:disabled) { background: #3a2414; }
+.menu-list > button:disabled { opacity: .45; }
+.menu-list kbd { font-family: inherit; font-size: 11px; color: var(--muted); }
+.menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.menu-heading { font-size: 11px; color: var(--muted); padding: 4px 10px 2px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }

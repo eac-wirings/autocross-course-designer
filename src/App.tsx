@@ -1,3 +1,4 @@
+import { Menu } from "./Menu";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import { dist, type Pt } from "./geo";
@@ -383,29 +384,36 @@ export default function App() {
         <div className="brand" title="ApexSites.club Track Builder">
           <span className="brand-club">ApexSites.club</span> Track Builder
         </div>
-        <button className="promo" onClick={() => openInBrowser(PROMO_URL)} title="Club websites, events, registration emails and course maps in one place">
-          <span aria-hidden>🏁</span> Sign your club up for ApexSites.club
-        </button>
         <input className="name" value={course.name} onChange={(e) => setCourse({ ...course, name: e.target.value })} title="Course name" />
         <div className="group">
-          <button onClick={newProject}>New</button>
-          <button onClick={openProject}>Open</button>
-          <button onClick={saveProject} title={cloudEnabled ? "Save to your Track Builder account (Ctrl+S)" : "Save the project file (Ctrl+S)"}>Save</button>
-          <button onClick={undo} disabled={!past.length} title="Ctrl+Z">Undo</button>
-          <button onClick={redo} disabled={!future.length} title="Ctrl+Y">Redo</button>
-        </div>
-        <div className="group">
-          <button onClick={importKmlFile} title="Import placemarks traced in Google Earth Pro">Import KML</button>
-          <button onClick={importImage} title="Import a Google Earth Pro screenshot or any aerial image">Import image</button>
-          <select className="export-menu" value="" onChange={(e) => { const v = e.target.value; e.target.value = ""; void exportAs(v); }} title="Export the course">
-            <option value="" disabled>Export…</option>
-            <option value="img-esri">Image with aerial imagery (JPG)</option>
-            <option value="img-usgs">Image with USGS aerial, US only (JPG)</option>
-            <option value="img-none">Image, no imagery (JPG)</option>
-            <option value="svg">Printable map (SVG)</option>
-            <option value="kml">Google Earth (KML)</option>
-            {cloudEnabled && <option value="axcourse">Project file to this computer (.axcourse)</option>}
-          </select>
+          <Menu label="File" items={[
+            { label: "New", onClick: newProject },
+            { label: "Open…", onClick: openProject },
+            { label: "Save", onClick: saveProject, hint: "Ctrl+S", title: cloudEnabled ? "Save to your Track Builder account" : "Save the project file" },
+            "sep",
+            { label: "Import KML…", onClick: importKmlFile, title: "Import placemarks traced in Google Earth Pro" },
+            { label: "Import image…", onClick: importImage, title: "Import a Google Earth Pro screenshot or any aerial image" },
+            "sep",
+            { heading: "Export" },
+            { label: "Image with aerial imagery (JPG)", onClick: () => void exportAs("img-esri") },
+            { label: "Image with USGS aerial, US only (JPG)", onClick: () => void exportAs("img-usgs") },
+            { label: "Image, no imagery (JPG)", onClick: () => void exportAs("img-none") },
+            { label: "Printable map (SVG)", onClick: () => void exportAs("svg") },
+            { label: "Google Earth (KML)", onClick: () => void exportAs("kml") },
+            cloudEnabled && { label: "Project file to this computer (.axcourse)", onClick: () => void exportAs("axcourse") },
+          ]} />
+          <Menu label="Edit" items={[
+            { label: "Undo", onClick: undo, disabled: !past.length, hint: "Ctrl+Z" },
+            { label: "Redo", onClick: redo, disabled: !future.length, hint: "Ctrl+Y" },
+            "sep",
+            { label: "Clear course", onClick: clearCourse, title: "Remove all cones, the driving line and the timing lines; keep zones" },
+          ]} />
+          <Menu label="Help" items={[
+            { label: "How to use Track Builder", onClick: () => setHelp(true) },
+            { label: "Check for updates", onClick: () => setUpdCheck((n) => n + 1) },
+            "sep",
+            { label: "🏁 Sign your club up for ApexSites.club", onClick: () => openInBrowser(PROMO_URL), title: "Club websites, events, registration emails and course maps in one place" },
+          ]} />
         </div>
         <form className="search" onSubmit={(e) => { e.preventDefault(); doSearch(); }}>
           <input placeholder="Find site: address or lat, lng" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -416,14 +424,18 @@ export default function App() {
           <option value="osm">Street map</option>
           <option value="none">No background</option>
         </select>
-        {cloudEnabled && (signedIn
-          ? <button className="account-btn" onClick={() => setCloudDlg("account")} title="Your account and club">👤 {displayName(session)}{clubs[0] ? ` · ${clubs[0].name}` : clubStatus && clubStatus !== "failed" && clubStatus.requests.length ? " · waiting to join" : ""}</button>
-          : <button className="primary account-btn" onClick={() => setCloudDlg({ signIn: "Free to use. Sign in to save your track layouts and share them." })}>Sign in to save</button>)}
-        <button className="apex-btn" onClick={() => setApexDlg("account")} title="Sign in to your club's Apex account">☁ {apex ? (apex.orgs.find((o) => o.id === apex.orgId)?.name ?? apex.email ?? "Apex") : "Sign in to Apex"}</button>
-        <button onClick={clearCourse} title="Remove all cones, the driving line and the timing lines; keep zones">Clear course</button>
         <button className="primary" onClick={() => setGenOpen(true)}>Auto-generate</button>
         <button className="primary" disabled={!sim} onClick={() => setShow3D(true)} title={sim ? "" : "Draw a driving line first"}>3D run-through</button>
-        <button onClick={() => setHelp(true)}>Help</button>
+        <Menu align="right" className={`account-btn${cloudEnabled && !signedIn ? " primary" : ""}`}
+          label={cloudEnabled && signedIn ? <>👤 {clubs[0]?.name ?? displayName(session)}</> : cloudEnabled ? "Sign in" : "☁ Apex"}
+          title="Your account and club"
+          items={[
+            cloudEnabled && signedIn && { heading: <>{displayName(session)}{clubs[0] ? ` · ${clubs[0].name}` : clubStatus && clubStatus !== "failed" && clubStatus.requests.length ? " · waiting to join" : ""}</> },
+            cloudEnabled && signedIn && { label: "Club, members and invites…", onClick: () => setCloudDlg("account") },
+            cloudEnabled && !signedIn && { label: "Sign in to save courses…", onClick: () => setCloudDlg({ signIn: "Free to use. Sign in to save your track layouts and share them." }) },
+            cloudEnabled && "sep",
+            { label: apex ? `☁ Apex: ${apex.orgs.find((o) => o.id === apex.orgId)?.name ?? apex.email ?? "signed in"}` : "☁ Sign in to Apex…", onClick: () => setApexDlg("account"), title: "Sign in to your club's Apex account" },
+          ]} />
       </header>
       <UpdateBanner manualCheck={updCheck} />
 
@@ -877,13 +889,13 @@ function HelpDialog({ onClose, onCheckUpdates }: { onClose(): void; onCheckUpdat
         <ol>
           <li><b>Find the site.</b> Search an address or "lat, lng", or import a Google Earth Pro screenshot (<i>Import image</i>, then set its scale) or KML of placemarks you traced in Google Earth.</li>
           <li><b>Define zones.</b> The fastest way is <b>Find pavement</b>: click inside a lot or runway and the app outlines it from the aerial photo (Shift-click to add more, adjust Tolerance to grow or shrink). Or draw zones by hand under <i>Site zones</i>: draw the <b>Course area</b> (where the course may go), the <b>Paddock</b>, and any <b>Don't use</b> areas, plus grid and spectator areas. Draw rectangles with two corner clicks, or switch to Polygon for odd shapes. Then mark light poles, curbs, buildings/fences and surface hazards under <i>Site objects</i>.</li>
-          <li><b>Design.</b> Draw the <b>driving line</b> from start to finish, place the start and finish lines, then gates, slaloms, pointer cones and walls. Or switch to <b>🏁 Course</b>, place the start and finish lines, draw your path with <i>Driving line</i>, and click <i>Auto-generate cones</i> to place gates, pointers and the finish chute along it (it can also design the path for you). <i>Clear course</i> removes cones, line and timing lines but keeps your zones. Use the 🔒 in the Zones list (or <i>Lock all</i>) so finished zones can't be changed by accident.</li>
+          <li><b>Design.</b> Draw the <b>driving line</b> from start to finish, place the start and finish lines, then gates, slaloms, pointer cones and walls. Or switch to <b>🏁 Course</b>, place the start and finish lines, draw your path with <i>Driving line</i>, and click <i>Auto-generate cones</i> to place gates, pointers and the finish chute along it (it can also design the path for you). <i>Edit → Clear course</i> removes cones, line and timing lines but keeps your zones. Use the 🔒 in the Zones list (or <i>Lock all</i>) so finished zones can't be changed by accident.</li>
           <li><b>Check.</b> The right panel re-checks every change: 25 ft to solid objects (50 ft with karts), 75 ft to people, pavement edges, top speed (mid‑60s mph), long acceleration zones, slalom spacing, gate width, finish runout and aim, and worker coverage. Click an item to jump to it. If you've reviewed a warning and it isn't a problem at your site, click ✓ OK to acknowledge it (in this list, on the red runout label, or by clicking a warning ring on the map with Select); it's saved with the project and can be undone under Acknowledged.</li>
           <li><b>Drive it.</b> <i>3D run-through</i> drives the simulated line in driver, chase or free-orbit view.</li>
-          <li><b>Share.</b> Save the .axcourse project, or use Export… for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
+          <li><b>Share.</b> Save the .axcourse project, or use <i>File → Export</i> for a JPG picture with aerial imagery (or without), a printable SVG map, or KML for Google Earth.</li>
         </ol>
         <p className="small">Keys: F find pavement, V select, L line, C cone, P pointer, G gate, S slalom, W wall, 1 start, 2 finish, A area, M measure, R rotate pointer, Delete remove, Enter finish shape, Esc cancel, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+S save.</p>
-        {cloudEnabled && <p className="small">Track Builder is free. Sign in with your email to <b>Save</b> courses to your account and <b>Open</b> them on any computer; each save is kept as a version. New courses are shared with your club, so club members can open them; pick "Only me" in Open to keep one private. Click your name to manage your club and invite people. Export… also offers a project file (.axcourse) for this computer.{!desktop && <> Prefer an app? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</>}</p>}
+        {cloudEnabled && <p className="small">Track Builder is free. Sign in with your email to <b>Save</b> courses to your account and <b>Open</b> them on any computer; each save is kept as a version. New courses are shared with your club, so club members can open them; pick "Only me" in Open to keep one private. Use the menu at the top right to manage your club and invite people. <i>File → Export</i> also offers a project file (.axcourse) for this computer.{!desktop && <> Prefer an app? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</>}</p>}
         {!desktop && !cloudEnabled && <p className="small">Your work is kept in this browser automatically. Use <b>Save</b> to download a .axcourse copy you can open later or on another computer. Prefer an app that works offline at the site? <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener">Get the desktop app</a> for Windows, Mac or Linux.</p>}
         <p className="small">Imagery: Esri World Imagery and USGS The National Map. Speeds come from a point-mass simulation and are estimates. Always walk the course with the Event Chair and Safety Steward.</p>
         <div className="actions">{ver && <span className="small" style={{ marginRight: "auto" }}>Version {ver}</span>}{desktop && <button onClick={onCheckUpdates}>Check for updates</button>}<button className="primary" onClick={onClose}>Got it</button></div>
